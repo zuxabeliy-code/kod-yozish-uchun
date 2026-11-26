@@ -31,9 +31,10 @@ Cron qo'yilmasa ham bot har so'rovda avtomatik vazifalarni bajaradi, lekin cron 
 
 ## 4. Birinchi qadamlar
 1. Botga `/start` bosing: siz **tizim admini** bo'lasiz.
-2. Ilova → **Trener → Zal**: smenlar (kun, vaqt, limit), narxlar, karta raqami.
-3. **Admin → Jamoa**: zal egasi va trenerlarga taklif havolasi yuboring.
-4. **Zal → Kunlik reja**: har kun uchun mashg'ulot turi va olib kelinadigan narsalar.
+2. Ilova → **Admin → Zal**: smenlar (kun, vaqt, limit), narxlar, karta raqami, bar mahsulotlari.
+3. **Admin → Jamoa**: "Trener qo'shish" havolasini trenerga yuboring.
+4. **Trener → Bosh → Kunlik reja**: har kun uchun mashg'ulot turi va olib kelinadigan narsalar.
+5. **Admin → Xabarlar**: cron buyrug'ini nusxalab hostingga qo'ying, rejali xabarlarni yozing.
 
 ## MCP (Claude orqali boshqarish)
 1. Ilova → Admin → Tizim → MCP: manzilni nusxalang.
