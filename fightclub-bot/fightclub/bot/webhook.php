@@ -214,7 +214,7 @@ function start_payload(array $u, string $payload, int $chat): bool
         athlete_link_user((int)$a['id'], (int)$u['id'], $l['relation']);
         q('UPDATE link_tokens SET used_by = ? WHERE token = ?', [$u['id'], $l['token']]);
         log_action($u, 'Telegram ulandi: ' . athlete_full($a) . ' (' . $l['relation'] . ')');
-        tg_send($chat, t('link_ok', ['name' => e(athlete_full($a)), 'rel' => t('rel_' . $l['relation'])]), app_button('card'));
+        tg_send($chat, t('link_ok', ['name' => e(athlete_full($a))]), app_button('card'));
         return true;
     }
     return false;

@@ -45,8 +45,12 @@ const av = (photo, name) => '<div class="av">' + (photo ? '<img src="' + esc(pho
 async function api(action, params) {
   let res;
   try {
-    const init = (tg && tg.initData) || '';
-    res = await fetch('api.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tg-Init': init }, body: JSON.stringify(Object.assign({}, params || {}, { action, initData: init })) });
+    const W = window.FC_WEB;
+    const init = W ? '' : ((tg && tg.initData) || '');
+    const headers = { 'Content-Type': 'application/json' };
+    if (W) headers['X-CSRF'] = W.csrf; else headers['X-Tg-Init'] = init;
+    res = await fetch(W ? W.api : 'api.php', { method: 'POST', credentials: 'same-origin', headers, body: JSON.stringify(Object.assign({}, params || {}, { action, initData: init })) });
+    if (W && res.status === 401) { location.href = './'; throw new Error('…'); }
   } catch (e) { throw new Error(T('e_network')); }
   let data;
   try { data = await res.json(); } catch (e) { throw new Error(T('e_server')); }
@@ -136,17 +140,16 @@ async function boot() {
     if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#0b0b0c'); tg.setBackgroundColor('#0b0b0c'); } catch (e) { /* eski versiya */ } }
     S.b = await api('boot');
     applyBrand();
-    const r = role();
-    S.mode = r === 'admin' ? 'admin' : (rank[r] >= 1 ? 'coach' : 'sport');
-    if (S.b.athletes.length && r !== 'admin' && rank[r] < 1) S.mode = 'sport';
+    S.mode = S.b.web ? 'admin' : (atLeast('coach') ? 'coach' : 'sport');
     S.aid = (S.b.athletes[0] || {}).id || null;
     const hash = location.hash.replace('#', '');
-    if (['card', 'balance', 'profile', 'home', 'schedule'].includes(hash) && S.b.athletes.length) { S.mode = 'sport'; S.tab = hash; } else S.tab = TABS[S.mode]()[0][0];
+    if (!S.b.web && ['balance', 'profile', 'home', 'schedule', 'shop'].includes(hash) && S.b.athletes.length) { S.mode = 'sport'; S.tab = hash; } else S.tab = TABS[S.mode]()[0][0];
     if (S.mode === 'sport' && !S.b.athletes.length) S.tab = 'home';
     render();
   } catch (e) {
     $('main').innerHTML = '<div class="err-box"><div class="empty"><div class="big">⚠️</div>' + esc(e.message) + '</div><button class="btn" onclick="location.reload()">↻</button></div>';
-    if (!(tg && tg.initData)) $('main').insertAdjacentHTML('beforeend', '<p class="note" style="text-align:center;padding:0 24px">' + 'Botdagi «Ilova» tugmasini yoki «📱 Ilovani ochish» → «Ilovada ochish» tugmasini bosing. · Нажмите кнопку «Ilova» в боте.</p>');
+    if (window.FC_WEB) $('main').insertAdjacentHTML('beforeend', '<p style="text-align:center"><a class="btn ghost" style="display:inline-flex;width:auto" href="' + window.FC_WEB.rescue + '">🛟 ' + 'Favqulodda panel' + '</a></p>');
+    else if (!(tg && tg.initData)) $('main').insertAdjacentHTML('beforeend', '<p class="note" style="text-align:center;padding:0 24px">' + 'Botdagi «Ilova» tugmasini yoki «📱 Ilovani ochish» → «Ilovada ochish» tugmasini bosing. · Нажмите кнопку «Ilova» в боте.</p>');
   }
   $('boot').classList.add('hide');
 }
@@ -165,15 +168,16 @@ function applyBrand() {
 
 const TABS = {
   sport: () => S.b.athletes.length
-    ? [['home', 'tab_home', 'home'], ['card', 'tab_card', 'card'], ['schedule', 'tab_schedule', 'cal'], ['balance', 'tab_balance', 'wallet'], ['profile', 'tab_profile', 'user']]
+    ? [['home', 'tab_home', 'home'], ['schedule', 'tab_schedule', 'cal'], ['balance', 'tab_balance', 'wallet']].concat(feat('bar') ? [['shop', 'tab_bar', 'bar']] : []).concat([['profile', 'tab_profile', 'user']])
     : [['home', 'tab_home', 'home'], ['profile', 'tab_profile', 'user']],
   coach: () => [['dash', 'tab_dash', 'dash'], ['scan', 'tab_scan', 'scan'], ['receipts', 'tab_receipts', 'rcpt'], ['athletes', 'tab_athletes', 'ppl']].concat(feat('bar') ? [['bar', 'tab_bar', 'bar']] : []),
-  admin: () => [['features', 'tab_features', 'tog'], ['gym', 'tab_gym', 'gym']].concat(feat('scheduled') ? [['sched', 'tab_sched', 'msg']] : []).concat([['team', 'tab_team', 'team'], ['brand', 'tab_brand', 'brush'], ['system', 'tab_system', 'sys']]),
+  admin: () => [['gym', 'tab_gym', 'gym'], ['athletes', 'tab_athletes', 'ppl']].concat(feat('scheduled') ? [['sched', 'tab_sched', 'msg']] : []).concat([['team', 'tab_team', 'team'], ['system', 'tab_system', 'sys']]),
 };
 
+// Telegram: faqat Trener va Sportchi. Admin paneli alohida web-ilovada.
 function modesAvailable() {
+  if (S.b.web) return ['admin'];
   const m = [];
-  if (role() === 'admin') m.push('admin');
   if (atLeast('coach')) m.push('coach');
   if (!atLeast('coach') || S.b.athletes.length) m.push('sport');
   return m;
@@ -230,10 +234,10 @@ VIEW.home = async () => {
   let todayHtml;
   if (!mine.items.length) {
     const next = nextSession(a);
-    todayHtml = '<div class="box today"><div class="k">' + T('today') + ' · ' + wdName(S.b.weekday) + '</div><div class="ttl" style="color:var(--fg)">' + T('rest_day') + '</div><p class="note">' + (next ? T('next_session', { day: wdName(next.wd), time: next.start }) : '') + '</p></div>';
+    todayHtml = '<div class="box today"><div class="k">' + T('today') + ' · ' + wdName(S.b.weekday) + '</div><div class="ttl" style="color:var(--fg)">' + T('rest_day') + '</div>' + (next ? '<p class="note">' + T('next_session', { day: wdName(next.wd), time: next.start }) + '</p>' : '') + '</div>';
   } else {
     todayHtml = mine.items.map((it) => {
-      const key = 'ready:' + a.id + ':' + new Date().toISOString().slice(0, 10);
+      const key = 'ready:' + a.id + ':' + localDate();
       const ready = store.get(key) || [];
       const p = it.plan;
       return '<div class="box today hl"><div class="row"><div class="f1"><div class="k">' + T('today') + ' · ' + esc(it.shift) + ' · ' + it.start + '–' + it.end + '</div></div>'
@@ -243,13 +247,22 @@ VIEW.home = async () => {
         + '</div>';
     }).join('');
   }
-  const streak = feat('streak') ? '<div class="box streak"><div class="n">' + a.streak + '🔥</div><div class="f1"><b>' + T('streak_title', { n: a.streak }) + '</b><div class="sub" style="margin:2px 0 0">' + T('streak_hint') + '</div><div class="dots">' + Array.from({ length: 10 }, (_, i) => '<i class="' + (i < a.streak % 10 || (a.streak >= 10 && a.streak % 10 === 0) ? 'on' : '') + '"></i>').join('') + '</div></div></div>' : '';
-  return athleteSeg() + '<h2>' + T('hello', { name: esc(a.first_name) }) + '</h2>' + todayHtml + streak
-    + '<div class="grid3"><div class="stat"><div class="k">' + T('this_month') + '</div><div class="n">' + a.month + '</div></div>'
-    + '<div class="stat"><div class="k">' + T('subscription') + '</div><div class="n ' + (a.paid ? 'acc' : 'badc') + '" style="font-size:22px;margin-top:10px">' + (a.paid ? T('active') : T('unpaid')) + '</div></div>'
-    + '<div class="stat"><div class="k">ID</div><div class="n acc" style="font-size:22px;margin-top:10px">' + esc(a.code) + '</div></div></div>'
-    + '<button class="btn ghost" data-act="tab" data-v="card">' + svg('card').replace('<svg', '<svg width="20" height="20" style="stroke:currentColor;fill:none;stroke-width:1.8"') + T('show_card') + '</button>';
+  const streak = feat('streak') && a.streak ? '<div class="box streak"><div class="n">' + a.streak + '🔥</div><div class="f1"><b>' + T('streak_title', { n: a.streak }) + '</b><div class="sub" style="margin:2px 0 0">' + T('streak_hint') + '</div></div></div>' : '';
+  return athleteSeg() + cardHtml(a) + todayHtml + streak;
 };
+
+function cardHtml(a) {
+  const sh = a.shifts.length ? a.shifts[0].name.replace(/\D+/g, '') + ' · ' + a.shifts[0].start : '—';
+  return '<div class="mcard"><div class="row" style="gap:14px;align-items:center">'
+    + '<div class="ph">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div>'
+    + '<div class="f1"><div class="k">' + T('f_last_first') + '</div><div class="nm">' + esc(a.last_name + ' ' + a.first_name) + '</div>'
+    + '<div class="k" style="margin-top:8px">' + T('f_middle') + '</div><div class="md">' + esc(a.middle_name || '—') + '</div></div></div>'
+    + '<div class="qr">' + qrSvg(a.qr) + '</div>'
+    + '<div class="grid3" style="text-align:center;margin-top:12px"><div><div class="k">ID</div><div class="v acc">' + esc(a.code) + '</div></div>'
+    + '<div><div class="k">' + T('shift') + '</div><div class="v">' + esc(sh) + '</div></div>'
+    + '<div><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? 'acc' : 'badc') + '">' + (a.paid ? T('active') : T('unpaid')) + '</div></div></div>'
+    + '<p class="sub" style="text-align:center;margin:10px 0 0">' + T('card_hint') + '</p></div>';
+}
 
 function nextSession(a) {
   const wd = S.b.weekday;
@@ -261,150 +274,145 @@ function nextSession(a) {
   return null;
 }
 
-VIEW.card = async () => {
-  const a = curA();
-  const sh = a.shifts.length ? a.shifts[0].name.replace(/\D+/g, '') + ' · ' + a.shifts[0].start : '—';
-  return athleteSeg() + '<div class="mcard"><div class="row" style="gap:14px;align-items:center">'
-    + '<div class="ph">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div>'
-    + '<div class="f1"><div class="k">' + T('f_last_first') + '</div><div class="nm">' + esc(a.last_name + ' ' + a.first_name) + '</div>'
-    + '<div class="k" style="margin-top:8px">' + T('f_middle') + '</div><div class="md">' + esc(a.middle_name || '—') + '</div></div></div>'
-    + '<div class="qr">' + qrSvg(a.qr) + '</div>'
-    + '<div class="grid3" style="text-align:center;margin-top:12px"><div><div class="k">ID</div><div class="v acc">' + esc(a.code) + '</div></div>'
-    + '<div><div class="k">' + T('shift') + '</div><div class="v">' + esc(sh) + '</div></div>'
-    + '<div><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? 'acc' : 'badc') + '">' + (a.paid ? T('active') : T('unpaid')) + '</div></div></div></div>'
-    + '<p class="sub" style="text-align:center;margin:0">' + T('card_hint') + '</p>'
-    + (feat('photo') && !a.photo ? '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">📷 ' + T('add_photo') + '</label>' : '')
-    + (feat('plastic_card') ? '<div class="box"><b>' + T('plastic_title') + '</b><p class="note">' + T('plastic_text', { price: money(S.b.card_price) }) + '</p><button class="btn ghost" data-act="cardorder">' + T('order_card') + '</button></div>' : '');
-};
+/* Bosilganda ochiladigan blok */
+const fold = (title, body, open) => '<details class="fold"' + (open ? ' open' : '') + '><summary>' + title + '</summary><div class="fold-b">' + body + '</div></details>';
 
 VIEW.schedule = async () => {
   const a = curA();
   const [w, rt, co] = await Promise.all([api('week'), feat('rating') ? api('rating') : null, feat('coaches') ? api('coaches') : null]);
   const mine = w.week.find((x) => x.id === a.id) || { days: [], attended: [] };
   const days = mine.days.slice().sort((x, y) => ((x.wd - S.b.weekday + 7) % 7) - ((y.wd - S.b.weekday + 7) % 7));
-  let html = athleteSeg() + '<h2>' + T('my_week') + '</h2>';
-  html += '<div class="box list">' + (days.length ? days.map((d) => '<div class="li"><div class="av" style="font-size:12px">' + esc(wdName(d.wd).slice(0, 2)) + '</div><div class="t"><b>' + esc(d.title || T('training')) + '</b><span>' + esc(d.shift) + ' · ' + d.start + '</span></div>' + (d.wd === S.b.weekday ? '<span class="pill p-acc">' + T('today') + '</span>' : '') + '</div>').join('') : '<div class="empty">' + T('no_shifts') + '</div>') + '</div>';
-  html += '<div class="k">' + T('shifts_all') + '</div>' + S.b.shifts.map((s) => '<div class="box"><div class="row"><div class="f1"><b>' + esc(s.name) + '</b> <span class="mute" style="font-size:13px">' + s.start + '–' + s.end + '</span><div class="sub" style="margin:2px 0 0">' + s.days.map(wdName).map((x) => x.slice(0, 2)).join(', ') + '</div><div class="meter"><span style="width:' + Math.min(100, s.taken / s.capacity * 100) + '%"></span></div></div>'
-    + '<span class="pill ' + (s.taken >= s.capacity ? 'p-bad' : 'p-mute') + '">' + s.taken + '/' + s.capacity + '</span></div></div>').join('');
-  html += '<div class="box"><div class="k">' + T('visits_14') + '</div><div class="list">' + (mine.attended.length ? mine.attended.map((x) => '<div class="li"><div class="t"><b>' + fmtD(x.day) + '</b></div><span class="pill p-ok">' + x.time + '</span></div>').join('') : '<div class="empty" style="padding:12px">' + T('no_visits') + '</div>') + '</div></div>';
+  let html = athleteSeg() + '<h2>' + T('tab_schedule') + '</h2>';
+  html += fold('🗓 ' + T('my_week'), '<div class="list">' + (days.length ? days.map((d) => '<div class="li"><div class="av" style="font-size:12px">' + esc(wdName(d.wd).slice(0, 2)) + '</div><div class="t"><b>' + esc(d.title || T('training')) + '</b><span>' + esc(d.shift) + ' · ' + d.start + '</span></div>' + (d.wd === S.b.weekday ? '<span class="pill p-acc">' + T('today') + '</span>' : '') + '</div>').join('') : '<div class="empty">' + T('no_shifts') + '</div>') + '</div>');
+  html += fold('⏰ ' + T('shifts_all'), S.b.shifts.map((s) => '<div class="li"><div class="t"><b>' + esc(s.name) + ' · ' + s.start + '–' + s.end + '</b><span>' + s.days.map((x) => wdName(x).slice(0, 2)).join(', ') + '</span><div class="meter"><span style="width:' + Math.min(100, s.taken / s.capacity * 100) + '%"></span></div></div><span class="pill ' + (s.taken >= s.capacity ? 'p-bad' : 'p-mute') + '">' + s.taken + '/' + s.capacity + '</span></div>').join('') || '<div class="empty">' + T('no_shifts') + '</div>');
+  html += fold('✅ ' + T('visits_14'), '<div class="list">' + (mine.attended.length ? mine.attended.map((x) => '<div class="li"><div class="t"><b>' + fmtD(x.day) + '</b></div><span class="pill p-ok">' + x.time + '</span></div>').join('') : '<div class="empty" style="padding:12px">' + T('no_visits') + '</div>') + '</div>');
   if (rt) html += '<div class="box"><div class="k">' + T('rating_month') + '</div><div class="list">' + (rt.rating.length ? rt.rating.map((r, i) => '<div class="li"><b style="width:22px;color:' + (i < 3 ? 'var(--acc)' : 'var(--mute)') + '">' + (i + 1) + '</b>' + av(r.photo, r.name) + '<div class="t"><b>' + esc(r.name) + '</b></div><span class="pill p-acc">' + r.n + '</span></div>').join('') : '<div class="empty" style="padding:12px">—</div>') + '</div></div>';
-  if (co && co.coaches.length) html += '<div class="box"><div class="k">' + T('coaches') + '</div><div class="list">' + co.coaches.map((c) => '<div class="li">' + av(null, c.name) + '<div class="t"><b>' + esc(c.name) + '</b><span>' + esc(c.bio || T('role_' + c.role)) + '</span></div></div>').join('') + '</div></div>';
+  if (co && co.coaches.length) html += '<div class="box"><div class="k">' + T('coaches') + '</div><div class="list">' + co.coaches.map((c) => '<div class="li">' + av(null, c.name) + '<div class="t"><b>' + esc(c.name) + '</b><span>' + esc(c.bio || T('role_coach')) + '</span></div></div>').join('') + '</div></div>';
   return html;
 };
 
 const TX_ICON = { topup: '⬆️', cash: '💵', vznos: '🥊', bar: '🥤', card: '🪪', refund: '↩️', adjust: '✏️' };
-const txRow = (x) => '<div class="li"><div class="av" style="font-size:18px">' + (TX_ICON[x.type] || '•') + '</div><div class="t"><b>' + T('tx_' + x.type) + (x.note ? ' · ' + esc(x.note) : '') + '</b><span>' + esc(String(x.created_at).slice(0, 16)) + ' · ' + T('balance') + ': ' + money(x.balance_after) + '</span></div><b class="' + (x.amount > 0 ? 'okc' : '') + '" style="white-space:nowrap">' + (x.amount > 0 ? '+' : '') + money(x.amount) + '</b></div>';
+const txRow = (x) => '<div class="li"><div class="av" style="font-size:18px">' + (TX_ICON[x.type] || '•') + '</div><div class="t"><b>' + T('tx_' + x.type) + (x.note ? ' · ' + esc(x.note) : '') + '</b><span>' + esc(String(x.created_at).slice(0, 16)) + '</span></div><b class="' + (x.amount > 0 ? 'okc' : '') + '" style="white-space:nowrap">' + (x.amount > 0 ? '+' : '') + money(x.amount) + '</b></div>';
 
 VIEW.balance = async () => {
   const a = curA();
   const d = await api('pay_info', { athlete_id: a.id });
-  const left = a.days_left;
+  S.data.payInfo = d;
   const enough = d.balance >= d.price;
-  let html = athleteSeg() + '<h2>' + T('balance') + '</h2>'
-    + '<div class="box hl"><div class="k">' + T('balance_now') + '</div><div class="v" style="font:800 italic 44px/1.05 var(--display);color:var(--acc);margin-top:6px">' + money(d.balance) + '</div>'
-    + '<div class="row" style="margin-top:12px"><div class="f1"><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? '' : 'badc') + '" style="font-size:15px">' + (a.paid ? T('paid_left', { n: left, date: fmtD(a.paid_until) }) : T('unpaid')) + '</div></div>'
-    + '<div style="text-align:right"><div class="k">' + T('vznos') + '</div><div class="v" style="font-size:15px">' + money(d.price) + '</div></div></div>'
-    + (a.paid ? '<div class="meter" style="margin-top:10px"><span style="width:' + Math.max(4, Math.min(100, left / 30 * 100)) + '%"></span></div>' : '')
-    + '<p class="note" style="margin:10px 0 0">' + (feat('auto_vznos') ? (enough ? T('auto_ok') : T('auto_need', { need: money(d.price - d.balance) })) : '') + '</p></div>';
+  let html = athleteSeg() + '<h2>' + T('tab_balance') + '</h2>'
+    + '<div class="box hl" style="text-align:center;padding:22px 14px"><div class="k">' + T('balance_now') + '</div><div style="font:800 italic 48px/1.05 var(--display);color:var(--acc);margin:8px 0 4px">' + money(d.balance) + '</div>'
+    + '<div class="sub" style="margin:0">' + (a.paid ? T('paid_left', { n: a.days_left, date: fmtD(a.paid_until) }) : '<span class="badc">' + T('unpaid') + '</span>') + ' · ' + T('vznos') + ': ' + money(d.price) + '</div>'
+    + (feat('auto_vznos') ? '<p class="note" style="margin:10px 0 0">' + (enough ? T('auto_ok') : T('auto_need', { need: money(d.price - d.balance) })) + '</p>' : '') + '</div>'
+    + '<button class="btn xl" data-act="topup"' + (d.card_number ? '' : ' disabled') + '>＋ ' + T('topup_title') + '</button>'
+    + (d.card_number ? '' : '<p class="note" style="text-align:center">' + T('no_card_number') + '</p>');
   if (d.rejected.length) html += d.rejected.map((r) => '<div class="box" style="border-color:rgba(255,77,94,.4)"><b class="badc">' + T('st_rejected') + ' · ' + money(r.amount) + '</b><p class="note" style="margin:4px 0 0">' + esc(r.reason || '') + '</p></div>').join('');
   if (d.pending.length) html += '<div class="box"><div class="k">' + T('st_pending') + '</div><div class="list">' + d.pending.map((p) => '<div class="li"><div class="t"><b>' + money(p.amount) + '</b><span>' + esc(p.created_at.slice(0, 16)) + '</span></div><span class="pill p-warn">⏳</span></div>').join('') + '</div></div>';
-  if (!d.card_number) html += '<div class="box"><p class="note">' + T('no_card_number') + '</p></div>';
-  else html += '<div class="box form"><b>' + T('topup_title') + '</b>'
-    + '<div class="field"><label for="tpa">' + T('amount') + '</label><input id="tpa" type="number" inputmode="numeric" min="1000" step="1000" placeholder="' + d.price + '" value="' + (S.data.tpa || '') + '"></div>'
-    + '<div class="chips">' + [d.price, 100000, 200000, 500000].filter((v, i, ar) => v > 0 && ar.indexOf(v) === i).map((v) => '<button class="chip" data-act="tpa" data-v="' + v + '">' + money(v) + '</button>').join('') + '</div>'
-    + '<div class="k">' + T('transfer_to') + '</div><div class="copy"><span>' + esc(d.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.card_number) + '">' + T('copy') + '</button></div>'
-    + (d.card_holder ? '<div class="sub" style="margin:0">' + T('receiver') + ': ' + esc(d.card_holder) + '</div>' : '')
-    + '<label class="upload" id="rcptBox"><input type="file" accept="image/*,application/pdf" data-change="receipt">📎 ' + T('upload_receipt') + '</label>'
-    + '<button class="btn" data-act="paysend" id="paySend" disabled>' + T('send_receipt') + '</button></div>';
-  if (feat('bar') && d.products.length) {
-    html += '<div class="box"><div class="grp">🥤 ' + T('bar') + '</div><div class="sub" style="margin:2px 0 8px">' + T('bar_hint') + '</div><div class="list">'
-      + d.products.map((p) => '<div class="li"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : '') + '</span></div><button class="btn sm" data-act="barbuy" data-v="' + p.id + '" data-n="' + esc(p.name) + '" data-p="' + p.price + '"' + (p.stock === 0 ? ' disabled' : '') + '>' + T('buy') + '</button></div>').join('') + '</div>'
-      + (d.bar_pending.length ? '<div class="k" style="margin-top:10px">' + T('bar_waiting') + '</div><div class="list">' + d.bar_pending.map((o) => '<div class="li"><div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + money(o.amount) + '</span></div><span class="pill p-warn">' + T('st_pending') + '</span></div>').join('') + '</div>' : '') + '</div>';
-  }
-  html += '<div class="box"><div class="k">' + T('history') + '</div><div class="list">' + (d.history.length ? d.history.map(txRow).join('') : '<div class="empty" style="padding:12px">' + T('no_payments') + '</div>') + '</div></div>';
+  html += fold('📜 ' + T('history'), '<div class="list">' + (d.history.length ? d.history.map(txRow).join('') : '<div class="empty" style="padding:12px">' + T('no_payments') + '</div>') + '</div>');
   return html;
 };
-AFTER.balance = () => { const i = $('tpa'); if (i) i.oninput = () => { S.data.tpa = i.value; }; };
+
+/* Hisobni to'ldirish: 1) karta → To'lov qildim  2) chek + summa → Yuborish */
+function topupSheet() {
+  const d = S.data.payInfo;
+  let rcpt = null;
+  const step1 = () => {
+    const sh = sheet('<div class="steps"><b class="on">1</b><i></i><b>2</b></div><h2>' + T('topup_title') + '</h2><p class="note">' + T('topup_step1') + '</p>'
+      + '<div class="paycard"><div class="k" style="color:#9aa">' + T('transfer_to') + '</div><div class="pc-num">' + esc(d.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</div>'
+      + (d.card_holder ? '<div class="pc-holder">' + esc(d.card_holder) + '</div>' : '') + '<button class="btn sm" data-act="copy" data-v="' + esc(d.card_number) + '">📋 ' + T('copy') + '</button></div>'
+      + '<div class="sub" style="margin:0">' + T('vznos') + ': ' + money(d.price) + '</div>'
+      + '<button class="btn" id="tpPaid">✓ ' + T('i_paid') + '</button>');
+    sh.querySelector('#tpPaid').onclick = () => { haptic(); step2(); };
+  };
+  const step2 = () => {
+    const sh = sheet('<div class="steps"><b class="on">1</b><i class="on"></i><b class="on">2</b></div><h2>' + T('send_receipt_title') + '</h2><p class="note">' + T('topup_step2') + '</p>'
+      + '<label class="upload" id="rcptBox"><input type="file" accept="image/*,application/pdf" id="rcptIn">📎 ' + T('upload_receipt') + '</label>'
+      + '<div class="field"><label for="tpa">' + T('amount_paid') + '</label><input id="tpa" type="number" inputmode="numeric" min="1000" placeholder="' + d.price + '"></div>'
+      + '<button class="btn" id="tpSend" disabled>' + T('send_receipt') + '</button><button class="btn ghost" id="tpBack">' + T('back') + '</button>');
+    const chk = () => { $('tpSend').disabled = !(rcpt && +$('tpa').value >= 1000); };
+    sh.querySelector('#rcptIn').onchange = async (ev) => {
+      try { rcpt = await readFile(ev.target.files[0], 1800); $('rcptBox').innerHTML = rcpt.preview ? '<img src="' + rcpt.preview + '" alt="">' : '📄 PDF'; haptic(); chk(); } catch (e) { toast(esc(e.message), true); }
+    };
+    $('tpa').oninput = chk;
+    $('tpBack').onclick = step1;
+    $('tpSend').onclick = async () => {
+      $('tpSend').disabled = true; $('tpSend').textContent = T('sending');
+      try { await api('pay_upload', { athlete_id: curA().id, amount: +$('tpa').value, data: rcpt.data }); closeSheet(); hapticN('success'); confetti(); toast(T('receipt_sent')); refresh(); }
+      catch (e) { toast(esc(e.message), true); $('tpSend').disabled = false; $('tpSend').textContent = T('send_receipt'); }
+    };
+  };
+  step1();
+}
+
+/* Bar (sportchi o'zi sotib oladi) */
+VIEW.shop = async () => {
+  const a = curA();
+  const d = await api('pay_info', { athlete_id: a.id });
+  return athleteSeg() + '<h2>' + T('bar') + '</h2><div class="box row"><div class="f1"><div class="k">' + T('balance') + '</div><div class="v acc" style="font-size:22px">' + money(d.balance) + '</div></div><button class="btn sm ghost" data-act="tab" data-v="balance">＋ ' + T('topup_short') + '</button></div>'
+    + '<div class="sub" style="margin:0">' + T('bar_hint') + '</div>'
+    + (d.products.length ? '<div class="grid2">' + d.products.map((p) => '<div class="box prod"><b>' + esc(p.name) + '</b><div class="v">' + money(p.price) + '</div>' + (p.stock !== null ? '<div class="sub" style="margin:0">' + T('in_stock', { n: p.stock }) + '</div>' : '') + '<button class="btn sm" data-act="barbuy" data-v="' + p.id + '" data-n="' + esc(p.name) + '" data-p="' + p.price + '"' + (p.stock === 0 || p.price > d.balance ? ' disabled' : '') + '>' + (p.stock === 0 ? T('sold_out') : T('buy')) + '</button></div>').join('') + '</div>' : '<div class="box empty"><div class="big">🥤</div>' + T('no_products') + '</div>')
+    + (d.bar_pending.length ? '<div class="box"><div class="k">' + T('bar_waiting') + '</div><div class="list">' + d.bar_pending.map((o) => '<div class="li"><div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + money(o.amount) + '</span></div><span class="pill p-warn">' + T('st_pending') + '</span></div>').join('') + '</div></div>' : '');
+};
 
 VIEW.profile = async () => {
-  if (!S.b.athletes.length) return '<h2>' + T('tab_profile') + '</h2><button class="btn" data-act="anketa">' + T('register') + '</button>' + langBox();
+  if (!S.b.athletes.length) return '<h2>' + T('tab_profile') + '</h2><button class="btn" data-act="anketa">' + T('register') + '</button>' + fold('🌐 ' + T('language'), langSeg(), true);
   const a = curA();
   const docs = { metrika: T('doc_metrika'), passport: T('doc_passport'), idcard: T('doc_idcard') };
-  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + a.doc_number], [T('f_phone'), a.phone || '—']];
-  if (a.parent_name) rows.push([T('f_parent'), a.parent_name + ' · ' + (a.parent_phone || '')]);
-  if (feat('body') && (a.height || a.weight)) rows.push([T('f_body'), (a.height ? a.height + ' ' + T('cm') : '') + (a.weight ? ' · ' + a.weight + ' ' + T('kg') : '')]);
+  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + a.doc_number], [T('f_phone'), a.phone || '—'], [T('f_address'), a.address || '—']];
   if (feat('level') && a.level) rows.push([T('f_level'), T('lvl_' + a.level)]);
   if (feat('health') && a.health) rows.push([T('f_health'), a.health]);
   rows.push([T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']);
-  if (a.relation) rows.push([T('you_are'), T('rel_' + a.relation)]);
-  return athleteSeg() + '<h2>' + esc(a.last_name + ' ' + a.first_name) + '</h2>'
-    + '<div class="box list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div>'
-    + '<button class="btn ghost" data-act="anketa" data-v="' + a.id + '">' + T('edit') + '</button>'
-    + (feat('photo') ? '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">📷 ' + (a.photo ? T('change_photo') : T('add_photo')) + '</label>' : '')
-    + langBox() + '<div class="box"><div class="k">' + T('rules') + '</div><p class="note">' + esc(S.b.rules) + '</p></div>';
+  return athleteSeg() + '<div class="box row" style="gap:14px"><div class="av" style="width:58px;height:72px;border-radius:14px">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div><div class="f1"><div style="font:800 italic 24px/1.05 var(--display);text-transform:uppercase">' + esc(a.last_name + ' ' + a.first_name) + '</div><div class="sub" style="margin:4px 0 0">' + esc(a.code) + '</div></div></div>'
+    + fold('👤 ' + T('my_info'), '<div class="list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div><button class="btn ghost sm" style="width:100%;margin-top:8px" data-act="anketa" data-v="' + a.id + '">' + T('edit') + '</button>')
+    + (feat('photo') ? fold('📷 ' + T('photo'), '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">' + (a.photo ? T('change_photo') : T('add_photo')) + '</label>') : '')
+    + fold('🌐 ' + T('language'), langSeg())
+    + fold('📋 ' + T('rules'), '<p class="note" style="margin:0">' + esc(S.b.rules) + '</p>')
+    + (feat('plastic_card') ? '<button class="btn ghost" data-act="cardorder">🪪 ' + T('order_card') + ' · ' + money(S.b.card_price) + '</button>' : '');
 };
-const langBox = () => '<div class="box"><div class="k">' + T('language') + '</div><div class="seg" style="margin-top:8px">' + [['uz', "O'zbekcha"], ['uzc', 'Ўзбекча'], ['ru', 'Русский']].map(([k, l]) => '<button data-act="lang" data-v="' + k + '" class="' + (S.b.me.lang === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div>';
+const langSeg = () => '<div class="seg">' + [['uz', "O'zbekcha"], ['uzc', 'Ўзбекча'], ['ru', 'Русский']].map(([k, l]) => '<button data-act="lang" data-v="' + k + '" class="' + (S.b.me.lang === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
 
 /* Anketa: o'zi ro'yxatdan o'tadi (staff=false) yoki trener/admin qo'shadi (staff=true) */
 function anketa(id, staff, preset) {
   const a = id ? (preset || S.b.athletes.find((x) => x.id === id)) : {};
   const sel = new Set((a.shifts || []).map((s) => s.id));
-  let rel = staff ? 'parent' : 'parent';
   const f = (name, label, type, val, extra) => '<div class="field"><label for="f_' + name + '">' + label + '</label><input id="f_' + name + '" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" ' + (extra || '') + '></div>';
-  const rels = staff ? [['parent', T('rel_parent')], ['parent2', T('rel_parent2')], ['self', T('rel_self')]] : [['parent', T('who_parent')], ['self', T('who_self')]];
   const sh = sheet('<h2>' + (id ? T('edit') : (staff ? T('add_athlete') : T('register'))) + '</h2><form class="form" id="anketaForm" novalidate>'
-    + (!id ? '<div class="field"><label>' + (staff ? T('who_link') : T('who_for')) + '</label><div class="seg" id="relSeg">' + rels.map(([k, l], i) => '<button type="button" data-rel="' + k + '" class="' + (i === 0 ? 'on' : '') + '">' + l + '</button>').join('') + '</div>'
-      + '<div class="sub" style="margin:4px 0 0" id="relHint">' + (staff ? T('who_link_hint') : T('who_parent_hint')) + '</div></div>' : '')
     + f('last_name', T('f_last') + ' *', 'text', a.last_name, 'autocomplete="family-name" required')
     + f('first_name', T('f_first') + ' *', 'text', a.first_name, 'autocomplete="given-name" required')
     + f('middle_name', T('f_middle'), 'text', a.middle_name)
     + f('birth_date', T('f_birth') + ' *', 'date', a.birth_date, 'required max="' + localDate() + '"')
-    + '<div class="field"><label for="f_doc_type">' + T('f_doc') + ' *</label><select id="f_doc_type" name="doc_type">' + [['metrika', T('doc_metrika')], ['passport', T('doc_passport')], ['idcard', T('doc_idcard')]].map(([k, l]) => '<option value="' + k + '"' + (a.doc_type === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>'
+    + '<div class="field"><label for="f_doc_type">' + T('f_doc') + ' *</label><select id="f_doc_type" name="doc_type">' + [['metrika', T('doc_metrika')], ['idcard', T('doc_idcard')], ['passport', T('doc_passport')]].map(([k, l]) => '<option value="' + k + '"' + (a.doc_type === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>'
     + f('doc_number', T('f_doc_num') + ' *', 'text', a.doc_number, 'placeholder="I-AN 1234567 / AA1234567" autocapitalize="characters"')
-    + f('phone', T('f_phone'), 'tel', a.phone, 'placeholder="+998 90 123 45 67"')
+    + f('phone', T('f_phone') + ' *', 'tel', a.phone, 'placeholder="+998 90 123 45 67" required')
     + f('address', T('f_address'), 'text', a.address)
-    + '<div class="sub" style="margin:4px 0 -4px">' + T('parent_note') + '</div>'
-    + f('parent_name', T('f_parent_name'), 'text', a.parent_name)
-    + f('parent_phone', T('f_parent_phone'), 'tel', a.parent_phone, 'placeholder="+998 90 123 45 67"')
-    + (feat('body') ? '<div class="grid2">' + f('height', T('f_height'), 'number', a.height, 'inputmode="numeric" min="50" max="230"') + f('weight', T('f_weight'), 'number', a.weight, 'inputmode="decimal" step="0.1" min="10" max="250"') + '</div>' : '')
     + (feat('level') ? '<div class="field"><label>' + T('f_level') + '</label><div class="seg" id="lvlSeg">' + ['new', 'mid', 'pro'].map((k) => '<button type="button" data-lvl="' + k + '" class="' + (a.level === k ? 'on' : '') + '">' + T('lvl_' + k) + '</button>').join('') + '</div></div>' : '')
     + (feat('health') ? '<div class="field"><label for="f_health">' + T('f_health') + '</label><textarea id="f_health" name="health" placeholder="' + T('health_ph') + '">' + esc(a.health || '') + '</textarea></div>' : '')
     + '<div class="field"><label>' + T('f_shifts') + ' *</label><div class="chips" id="shiftChips">' + S.b.shifts.map((s) => { const full = s.taken >= s.capacity && !sel.has(s.id); return '<button type="button" class="chip ' + (sel.has(s.id) ? 'on' : '') + '" data-sid="' + s.id + '"' + (full ? ' disabled style="opacity:.4"' : '') + '>' + esc(s.name) + ' · ' + s.start + (full ? ' · ' + T('full') : '') + '</button>'; }).join('') + '</div>'
     + '<div class="sub" style="margin:4px 0 0">' + T('shifts_hint') + '</div></div>'
-    + (feat('photo') && !id ? '<label class="upload" id="phBox"><input type="file" accept="image/*" id="phIn">📷 ' + T('add_photo') + '</label>' : '')
     + (!id ? '<label class="check"><input type="checkbox" id="consent"> <span>' + (staff ? T('consent_staff') : T('consent')) + '</span></label>' : '')
     + '<button class="btn" type="submit" id="anketaSave">' + T('save') + '</button></form>');
-  let level = a.level || null, photo = null;
-  sh.querySelectorAll('#relSeg button').forEach((b) => b.onclick = () => {
-    rel = b.dataset.rel; sh.querySelectorAll('#relSeg button').forEach((x) => x.classList.toggle('on', x === b)); haptic();
-    if (!staff) $('relHint').textContent = rel === 'self' ? T('who_self_hint') : T('who_parent_hint');
-  });
+  let level = a.level || null;
   sh.querySelectorAll('#shiftChips .chip').forEach((c) => c.onclick = () => {
     const id2 = +c.dataset.sid;
     if (sel.has(id2)) sel.delete(id2); else { if (sel.size >= 3) return toast(T('max3'), true); sel.add(id2); }
     c.classList.toggle('on', sel.has(id2)); haptic();
   });
   sh.querySelectorAll('#lvlSeg button').forEach((b) => b.onclick = () => { level = b.dataset.lvl; sh.querySelectorAll('#lvlSeg button').forEach((x) => x.classList.toggle('on', x === b)); });
-  const ph = sh.querySelector('#phIn');
-  if (ph) ph.onchange = async () => { try { photo = await readFile(ph.files[0], 900); $('phBox').innerHTML = '<img src="' + photo.preview + '" alt="">'; } catch (e) { toast(esc(e.message), true); } };
   sh.querySelector('#anketaForm').onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = Object.fromEntries(new FormData(ev.target).entries());
-    Object.assign(fd, { id: id || 0, level, shifts: Array.from(sel), relation: rel, staff: !!staff, consent: !id ? $('consent').checked : true });
+    Object.assign(fd, { id: id || 0, level, shifts: Array.from(sel), staff: !!staff, consent: !id ? $('consent').checked : true });
     const btn = $('anketaSave'); btn.disabled = true;
     try {
       const r = await api('athlete_save', fd);
-      if (photo) await api('photo', { athlete_id: r.athlete.id, data: photo.data });
       closeSheet(); hapticN('success');
       if (staff) {
-        if (r.link) setTimeout(() => shareLink(r.link, T('link_share', { name: r.athlete.last_name + ' ' + r.athlete.first_name, rel: T('rel_' + r.relation) })), 350);
+        if (r.link) setTimeout(() => shareLink(r.link, T('link_share1', { name: r.athlete.last_name + ' ' + r.athlete.first_name })), 350);
         else toast(T('saved'));
         refresh();
         return;
       }
       if (!id) { confetti(); toast(T('athlete_added', { code: esc(r.athlete.code) })); } else toast(T('saved'));
-      S.aid = r.athlete.id;
-      if (!id && S.mode === 'sport') S.tab = 'card';
+      S.aid = r.athlete.id; S.tab = 'home';
       await reboot();
     } catch (e) { toast(esc(e.message), true); btn.disabled = false; }
   };
@@ -482,21 +490,19 @@ async function athleteSheet(id) {
   try { a = (await api('athlete', { id })).athlete; } catch (e) { return toast(esc(e.message), true); }
   S.data.sheetA = a;
   const docs = { metrika: T('doc_metrika'), passport: T('doc_passport'), idcard: T('doc_idcard') };
-  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + (a.doc_number || '')], [T('f_phone'), a.phone || '—'], [T('f_parent'), (a.parent_name || '—') + ' ' + (a.parent_phone || '')], [T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']];
-  if (a.height || a.weight) rows.push([T('f_body'), (a.height || '—') + ' ' + T('cm') + ' · ' + (a.weight || '—') + ' ' + T('kg')]);
+  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + (a.doc_number || '')], [T('f_phone'), a.phone || '—'], [T('f_address'), a.address || '—'], [T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']];
   if (a.health) rows.push([T('f_health'), a.health]);
   if (a.level) rows.push([T('f_level'), T('lvl_' + a.level)]);
   const st = a.stats;
-  const linkedRel = new Set(a.linked.map((l) => l.relation));
   sheet('<div class="row" style="gap:14px"><div class="av" style="width:70px;height:88px;border-radius:14px">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div><div class="f1"><div style="font:800 italic 26px/1.05 var(--display);text-transform:uppercase">' + esc(a.last_name + ' ' + a.first_name) + '</div><div class="mute">' + esc(a.middle_name || '') + '</div><div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="pill p-acc">' + esc(a.code) + '</span><span class="pill ' + (a.paid ? 'p-ok' : 'p-bad') + '">' + (a.paid ? fmtD(a.paid_until) : T('unpaid')) + '</span></div></div></div>'
-    + '<button class="btn" data-act="keldi" data-v="' + a.id + '">✓ ' + T('came_btn') + '</button>'
+    + (S.b.web ? '' : '<button class="btn" data-act="keldi" data-v="' + a.id + '">✓ ' + T('came_btn') + '</button>')
     + '<div class="box hl"><div class="row"><div class="f1"><div class="k">' + T('balance') + '</div><div class="v" style="font-size:26px">' + money(a.balance) + '</div></div><div style="text-align:right"><div class="k">' + T('vznos') + '</div><div class="v" style="font-size:15px">' + money(a.price) + '</div></div></div>'
-    + '<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="cash" data-v="' + a.id + '">+ ' + T('add_money') + '</button>' + (feat('bar') ? '<button class="btn sm ghost" data-act="barsellfor" data-v="' + a.id + '">🥤 ' + T('bar_sell') + '</button>' : '') + '</div>'
+    + '<button class="btn sm" style="margin-top:10px;width:100%" data-act="cash" data-v="' + a.id + '">+ ' + T('add_money') + '</button>'
     + (role() === 'admin' ? '<button class="btn sm ghost" style="margin-top:8px;width:100%" data-act="adjust" data-v="' + a.id + '">✏️ ' + T('adjust') + '</button>' : '') + '</div>'
     + '<div class="box"><div class="grp">📊 ' + T('analysis') + '</div><div class="grid3" style="margin-top:8px"><div class="stat"><div class="k">' + T('rate30') + '</div><div class="v ' + (st.rate30 !== null && st.rate30 < 50 ? 'badc' : 'acc') + '">' + (st.rate30 === null ? '—' : st.rate30 + '%') + '</div></div><div class="stat"><div class="k">' + T('came30') + '</div><div class="v">' + st.came30 + '</div></div><div class="stat"><div class="k">' + T('total_visits') + '</div><div class="v">' + st.total + '</div></div></div>'
     + '<div class="list" style="margin-top:6px"><div class="li"><div class="t"><span>' + T('last_visit_l') + '</span><b>' + (st.last ? fmtD(st.last) : T('never_came')) + '</b></div></div><div class="li"><div class="t"><span>' + T('member_since') + '</span><b>' + fmtD(st.since) + '</b></div></div><div class="li"><div class="t"><span>' + T('paid_total') + '</span><b>' + money(st.paid_total) + '</b></div></div>' + (feat('bar') ? '<div class="li"><div class="t"><span>' + T('spent_bar') + '</span><b>' + money(st.spent_bar) + '</b></div></div>' : '') + '<div class="li"><div class="t"><span>' + T('streak_short') + '</span><b>' + a.streak + ' 🔥</b></div></div></div></div>'
-    + '<div class="box"><div class="grp">📱 ' + T('telegram_links') + '</div>' + (a.linked.length ? '<div class="list">' + a.linked.map((l) => '<div class="li"><div class="t"><b>' + esc(l.name) + '</b><span>' + T('rel_' + l.relation) + (l.blocked ? ' · ' + T('blocked') : '') + '</span></div>' + (role() === 'admin' ? '<button class="btn sm ghost" data-act="unlink" data-v="' + a.id + '" data-r="' + l.relation + '">✕</button>' : '') + '</div>').join('') + '</div>' : '<p class="note">' + T('no_links') + '</p>')
-    + '<div class="sub" style="margin:8px 0">' + T('link_hint') + '</div><div class="chips">' + ['parent', 'parent2', 'self'].map((r) => '<button class="chip' + (linkedRel.has(r) ? ' on' : '') + '" data-act="mklink" data-v="' + a.id + '" data-r="' + r + '">🔗 ' + T('rel_' + r) + '</button>').join('') + '</div></div>'
+    + '<div class="box"><div class="grp">📱 ' + T('telegram_links') + '</div>' + (a.linked.length ? '<div class="list">' + a.linked.map((l) => '<div class="li"><div class="t"><b>' + esc(l.name) + '</b><span>' + (l.blocked ? T('blocked') : T('linked_ok')) + '</span></div>' + (role() === 'admin' ? '<button class="btn sm ghost" data-act="unlink" data-v="' + a.id + '" data-u="' + l.user_id + '">✕</button>' : '') + '</div>').join('') + '</div>' : '<p class="note">' + T('no_links') + '</p>')
+    + '<div class="sub" style="margin:8px 0">' + T('link_hint') + '</div><button class="btn sm ghost" style="width:100%" data-act="mklink" data-v="' + a.id + '">🔗 ' + T('make_link') + '</button></div>'
     + '<div class="box list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div>'
     + '<button class="btn ghost" data-act="editathlete" data-v="' + a.id + '">' + T('edit') + '</button>'
     + '<div class="box"><div class="k">' + T('visits') + '</div><div class="list">' + (a.visits.length ? a.visits.map((v) => '<div class="li"><div class="t"><b>' + fmtD(v.day) + '</b></div><span class="pill p-ok">' + v.in + (v.out ? '–' + v.out : '') + '</span></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_visits') + '</div>') + '</div></div>'
@@ -508,43 +514,11 @@ async function athleteSheet(id) {
 /* Bar (trener) */
 VIEW.bar = async () => {
   const d = await api('bar');
-  S.data.products = d.products.filter((p) => p.active);
-  return '<h2>' + T('tab_bar') + '</h2><div class="grid2"><div class="stat"><div class="k">' + T('bar_today') + '</div><div class="n" style="font-size:24px;margin-top:10px">' + money(d.today) + '</div></div><div class="stat"><div class="k">' + T('bar_waiting') + '</div><div class="n ' + (d.pending.length ? 'warnc' : '') + '">' + d.pending.length + '</div></div></div>'
-    + '<button class="btn" data-act="barsell">🥤 ' + T('bar_sell') + '</button>'
-    + (d.pending.length ? '<div class="box"><div class="k">' + T('bar_waiting') + '</div><div class="list">' + d.pending.map((o) => '<div class="li">' + av(o.photo ? null : null, o.last_name + ' ' + o.first_name) + '<div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + ' · ' + money(o.amount) + '</b><span>' + esc(o.last_name + ' ' + o.first_name) + ' · ' + esc(o.created_at.slice(11, 16)) + '</span></div><button class="btn sm ghost" data-act="barhandle" data-v="' + o.id + '" data-g="0">✕</button><button class="btn sm" data-act="barhandle" data-v="' + o.id + '" data-g="1">✓</button></div>').join('') + '</div></div>' : '')
-    + '<div class="box"><div class="k">' + T('products') + '</div><div class="list">' + (S.data.products.length ? S.data.products.map((p) => '<div class="li"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : '') + '</span></div></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_products') + '</div>') + '</div></div>'
+  return '<h2>' + T('tab_bar') + '</h2><div class="sub">' + T('bar_coach_hint') + '</div><div class="grid2"><div class="stat"><div class="k">' + T('bar_today') + '</div><div class="n" style="font-size:24px;margin-top:10px">' + money(d.today) + '</div></div><div class="stat"><div class="k">' + T('bar_to_give') + '</div><div class="n ' + (d.pending.length ? 'warnc' : '') + '">' + d.pending.length + '</div></div></div>'
+    + '<div class="box"><div class="k">' + T('bar_to_give') + '</div><div class="list">' + (d.pending.length ? d.pending.map((o) => '<div class="li">' + av(null, o.last_name + ' ' + o.first_name) + '<div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + esc(o.last_name + ' ' + o.first_name) + ' · ' + esc(o.created_at.slice(11, 16)) + '</span></div><button class="btn sm ghost" data-act="barhandle" data-v="' + o.id + '" data-g="0" aria-label="cancel">✕</button><button class="btn sm" data-act="barhandle" data-v="' + o.id + '" data-g="1">' + T('given') + '</button></div>').join('') : '<div class="empty" style="padding:12px">' + T('bar_nothing') + '</div>') + '</div></div>'
     + '<div class="box"><div class="k">' + T('bar_recent') + '</div><div class="list">' + d.recent.map((o) => '<div class="li"><div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + esc(o.last_name + ' ' + o.first_name) + ' · ' + esc(o.created_at.slice(5, 16)) + '</span></div><span class="pill ' + (o.status === 'given' ? 'p-ok' : o.status === 'pending' ? 'p-warn' : 'p-mute') + '">' + money(o.amount) + '</span></div>').join('') + '</div></div>';
 };
 
-async function barSellSheet(athleteId) {
-  if (!S.data.products) { try { S.data.products = (await api('bar')).products.filter((p) => p.active); } catch (e) { return toast(esc(e.message), true); } }
-  let aid = athleteId || 0, pid = 0, qty = 1, list = [];
-  const sh = sheet('<h2>' + T('bar_sell') + '</h2>' + (aid ? '' : '<div class="field"><input id="bsq" type="search" placeholder="' + T('search_ph') + '"></div><div class="box list" id="bsl" style="max-height:220px;overflow:auto"></div>')
-    + '<div class="k">' + T('products') + '</div><div class="chips" id="bsp">' + S.data.products.map((p) => '<button class="chip" data-p="' + p.id + '"' + (p.stock === 0 ? ' disabled style="opacity:.4"' : '') + '>' + esc(p.name) + ' · ' + money(p.price) + '</button>').join('') + '</div>'
-    + '<div class="row"><span class="f1 k">' + T('qty') + '</span><button class="btn sm ghost" id="bsm">−</button><b id="bsn" style="width:30px;text-align:center">1</b><button class="btn sm ghost" id="bsP">+</button></div>'
-    + '<div class="box" id="bsSum"></div><button class="btn" id="bsOk" disabled>' + T('bar_sell') + '</button>');
-  const upd = () => {
-    const p = S.data.products.find((x) => x.id === pid), who = aid ? (S.data.sheetA && S.data.sheetA.id === aid ? S.data.sheetA.last_name + ' ' + S.data.sheetA.first_name : (list.find((x) => x.id === aid) || {}).name) : null;
-    $('bsn').textContent = qty;
-    $('bsSum').innerHTML = (who ? '<b>' + esc(who || '') + '</b>' : '<span class="mute">' + T('pick_athlete') + '</span>') + (p ? '<div class="v">' + esc(p.name) + ' ×' + qty + ' = ' + money(p.price * qty) + '</div>' : '');
-    $('bsOk').disabled = !(aid && p);
-  };
-  sh.querySelectorAll('#bsp .chip').forEach((c) => c.onclick = () => { pid = +c.dataset.p; sh.querySelectorAll('#bsp .chip').forEach((x) => x.classList.toggle('on', x === c)); haptic(); upd(); });
-  $('bsm').onclick = () => { qty = Math.max(1, qty - 1); upd(); };
-  $('bsP').onclick = () => { qty = Math.min(20, qty + 1); upd(); };
-  if (!aid) {
-    const load = async (q) => { try { list = (await api('athletes', { q })).list.slice(0, 30); $('bsl').innerHTML = list.map((a) => '<div class="li tap" data-pick="' + a.id + '">' + av(a.photo, a.name) + '<div class="t"><b>' + esc(a.name) + '</b><span>' + T('balance') + ': ' + money(a.balance) + '</span></div></div>').join('') || '<div class="empty">—</div>'; $('bsl').querySelectorAll('[data-pick]').forEach((li) => li.onclick = () => { aid = +li.dataset.pick; $('bsl').querySelectorAll('[data-pick]').forEach((x) => x.style.background = x === li ? 'var(--panel2)' : ''); haptic(); upd(); }); } catch (e) { toast(esc(e.message), true); } };
-    let t = 0; $('bsq').oninput = () => { clearTimeout(t); t = setTimeout(() => load($('bsq').value), 300); };
-    load('');
-  }
-  $('bsOk').onclick = async () => {
-    $('bsOk').disabled = true;
-    try { const r = await api('bar_sell', { athlete_id: aid, product_id: pid, qty }); closeSheet(); hapticN('success'); toast(T('sold_ok', { bal: money(r.balance) })); S.data.products = null; if (S.tab === 'bar') refresh(); } catch (e) { toast(esc(e.message), true); $('bsOk').disabled = false; }
-  };
-  upd();
-}
-
-/* Kunlik reja (trener) */
 async function plansSheet() {
   let pl;
   try { pl = await api('plans'); } catch (e) { return toast(esc(e.message), true); }
@@ -555,8 +529,12 @@ async function plansSheet() {
 /* Admin: Zal (smenlar, narxlar, bar mahsulotlari, karta buyurtmalari) */
 VIEW.gym = async () => {
   const [bar, co] = await Promise.all([feat('bar') ? api('bar') : null, feat('plastic_card') ? api('card_orders') : null]);
+  const gi = await api('gym_info');
   let html = '<h2>' + T('tab_gym') + '</h2>'
-    + '<button class="btn ghost" data-act="gymset">⚙️ ' + T('gym_settings') + '</button>'
+    + '<div class="paycard"><div class="k" style="color:#9aa">💳 ' + T('pay_card') + '</div><div class="pc-num">' + (gi.card_number ? esc(gi.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')) : '— — — —') + '</div><div class="pc-holder">' + esc(gi.card_holder || T('card_not_set')) + '</div>'
+    + '<div class="row" style="margin-top:8px;flex-wrap:wrap;gap:6px"><span class="pill p-mute">1 · ' + money(S.b.prices[1]) + '</span><span class="pill p-mute">2 · ' + money(S.b.prices[2]) + '</span><span class="pill p-mute">3 · ' + money(S.b.prices[3]) + '</span><span class="pill p-mute">🪪 ' + money(S.b.card_price) + '</span></div>'
+    + '<button class="btn sm" style="margin-top:10px" data-act="gymset">✏️ ' + T('edit_card_prices') + '</button></div>'
+    + (feat('day_plan') ? '<button class="btn ghost" data-act="plans">🥊 ' + T('day_plan_short') + '</button>' : '')
     + '<div class="box"><div class="grp">' + T('shifts') + '</div><div class="list">' + S.b.shifts.map((s) => '<div class="li tap" data-act="shift" data-v="' + s.id + '"><div class="t"><b>' + esc(s.name) + ' · ' + s.start + '–' + s.end + '</b><span>' + s.days.map((d) => wdName(d).slice(0, 2)).join(', ') + '</span></div><span class="pill p-mute">' + s.taken + '/' + s.capacity + '</span></div>').join('') + (S.b.shifts.length ? '' : '<div class="empty">' + T('no_shifts') + '</div>') + '</div>'
     + '<button class="btn ghost" data-act="shift" data-v="0">+ ' + T('add_shift') + '</button></div>';
   if (bar) html += '<div class="box"><div class="grp">🥤 ' + T('bar_products') + '</div><div class="list">' + bar.products.map((p) => '<div class="li tap" data-act="product" data-v="' + p.id + '"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : ' · ' + T('unlimited')) + '</span></div>' + (p.active ? '' : '<span class="pill p-mute">' + T('hidden') + '</span>') + '</div>').join('') + (bar.products.length ? '' : '<div class="empty">' + T('no_products') + '</div>') + '</div>'
@@ -722,12 +700,16 @@ VIEW.team = async () => {
 };
 
 VIEW.system = async () => {
+  const sub = S.data.sys || 'health';
+  const seg = '<div class="seg">' + [['health', T('h_tab')], ['features', T('tab_features')], ['brand', T('tab_brand')]].map(([k, l]) => '<button data-act="sys" data-v="' + k + '" class="' + (sub === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
+  if (sub === 'features') return seg + await VIEW.features();
+  if (sub === 'brand') { setTimeout(() => AFTER.brand(), 0); return seg + await VIEW.brand(); }
   const d = await api('health');
-  return healthHtml(d) + '<div class="box"><div class="grp">🛡 ' + T('safe_mode') + '</div><p class="note">' + T('safe_hint') + '</p><div class="tg"><div class="t">' + T('safe_mode') + '</div><button class="sw ' + (d.safe_mode ? 'on' : '') + '" data-act="safe"></button></div></div>'
+  return seg + healthHtml(d) + '<div class="box"><div class="grp">🛡 ' + T('safe_mode') + '</div><p class="note">' + T('safe_hint') + '</p><div class="tg"><div class="t">' + T('safe_mode') + '</div><button class="sw ' + (d.safe_mode ? 'on' : '') + '" data-act="safe"></button></div></div>'
     + '<div class="box"><div class="grp">🗄 ' + T('backups') + '</div><div class="list">' + (d.backups.length ? d.backups.map((b) => '<div class="li"><div class="t"><b>' + new Date(b.time * 1000).toLocaleString('ru-RU').slice(0, 17) + '</b><span>' + esc(b.file.replace(/^zaxira-[0-9-]+-|\.sql\.gz$/g, '')) + ' · ' + Math.round(b.size / 1024) + ' KB</span></div><button class="btn sm ghost" data-act="restore" data-v="' + esc(b.file) + '">' + T('restore') + '</button></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_backups') + '</div>') + '</div>'
     + '<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="backup">' + T('backup_now') + '</button><button class="btn sm ghost" data-act="backup" data-v="send">' + T('backup_send') + '</button></div></div>'
     + (feat('mcp') ? '<div class="box"><div class="grp">🤖 MCP</div><p class="note">' + T('mcp_hint') + '</p><div class="copy" style="font-size:12px;letter-spacing:0"><span style="word-break:break-all" id="mcpUrl">' + esc(d.mcp_url) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.mcp_url) + '">' + T('copy') + '</button></div><button class="btn sm red" style="margin-top:10px" data-act="mcpregen">↻ ' + T('mcp_regen') + '</button></div>' : '')
-    + '<div class="box"><div class="grp">' + T('reserve_panel') + '</div><p class="note">' + T('reserve_hint') + '</p><div class="copy" style="font-size:13px;letter-spacing:0"><span style="word-break:break-all">' + esc(new URL('../admin/', location.href).href) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(new URL('../admin/', location.href).href) + '">' + T('copy') + '</button></div></div>'
+    + '<div class="box"><div class="grp">🛟 ' + T('reserve_panel') + '</div><p class="note">' + T('reserve_hint') + '</p>' + (window.FC_WEB ? '<div class="grid2"><a class="btn sm ghost" href="' + window.FC_WEB.rescue + '">' + T('open') + '</a><a class="btn sm red" href="' + window.FC_WEB.logout + '">' + T('logout') + '</a></div>' : '') + '</div>'
     + '<div class="box"><div class="k">' + T('activity') + '</div><div class="list">' + d.log.map((l) => '<div class="li"><div class="t"><b style="white-space:normal">' + esc(l.action) + '</b><span>' + esc(l.who) + ' · ' + esc(l.created_at.slice(5, 16)) + '</span></div></div>').join('') + '</div></div>';
 };
 function healthHtml(d) {
@@ -754,17 +736,6 @@ const ACT = {
     store.set(key, list); el.classList.toggle('on', i < 0); el.textContent = (i < 0 ? '✓ ' : '') + x; haptic();
     if (i < 0 && list.length === n) { confetti(); hapticN('success'); toast(T('bag_ready')); }
   },
-  tpa(el) { const i = $('tpa'); if (i) { i.value = el.dataset.v; S.data.tpa = el.dataset.v; } haptic(); },
-  async paysend(el) {
-    const amount = +($('tpa') ? $('tpa').value : 0);
-    if (!S.data.rcpt) return;
-    if (!(amount >= 1000)) return toast(T('e_amount'), true);
-    el.disabled = true; el.textContent = T('sending');
-    try {
-      await api('pay_upload', { athlete_id: curA().id, amount, data: S.data.rcpt.data });
-      S.data.rcpt = null; S.data.tpa = ''; hapticN('success'); confetti(); toast(T('receipt_sent')); refresh();
-    } catch (e) { toast(esc(e.message), true); el.disabled = false; el.textContent = T('send_receipt'); }
-  },
   async cardorder() {
     const a = curA();
     if (!(await confirmSheet(T('card_confirm', { price: money(S.b.card_price) }), T('yes_order')))) return;
@@ -773,7 +744,7 @@ const ACT = {
   },
   async barbuy(el) {
     if (!(await confirmSheet(T('buy_confirm', { name: el.dataset.n, price: money(+el.dataset.p) }), T('buy')))) return;
-    try { const r = await api('bar_order', { athlete_id: curA().id, product_id: +el.dataset.v, qty: 1 }); hapticN('success'); toast(T('bar_ordered', { bal: money(r.balance) })); await reboot(); }
+    try { const r = await api('bar_order', { athlete_id: curA().id, product_id: +el.dataset.v, qty: 1 }); hapticN('success'); confetti(); toast(T('bar_ordered', { bal: money(r.balance) })); await reboot(); }
     catch (e) { toast(esc(e.message), true); }
   },
   scanqr() {
@@ -833,7 +804,7 @@ const ACT = {
   async carddone(el) { try { await api('card_order_done', { id: +el.dataset.v }); el.closest('.li').remove(); toast(T('saved')); } catch (e) { toast(esc(e.message), true); } },
   async feat(el) {
     const on = !el.classList.contains('on'); el.classList.toggle('on', on); haptic('medium');
-    try { await api('feature_set', { k: el.dataset.v, on }); S.b.features[el.dataset.v] = on; toast(on ? T('feat_on') : T('feat_off')); } catch (e) { el.classList.toggle('on', !on); toast(esc(e.message), true); }
+    try { await api('feature_set', { k: el.dataset.v, on }); S.b.features[el.dataset.v] = on; toast(on ? T('feat_on') : T('feat_off')); renderChrome(); } catch (e) { el.classList.toggle('on', !on); toast(esc(e.message), true); }
   },
   async invite(el) { try { const r = await api('invite', { role: el.dataset.v }); shareLink(r.link, T('invite_share', { role: T('role_' + el.dataset.v) })); } catch (e) { toast(esc(e.message), true); } },
   staffu(el) {
@@ -845,8 +816,8 @@ const ACT = {
   async setrole(el) { try { await api('role_set', { user_id: +el.dataset.u, role: el.dataset.v }); closeSheet(); toast(T('saved')); refresh(); } catch (e) { toast(esc(e.message), true); } },
   addathlete() { anketa(0, true); },
   async editathlete(el) { const a = S.data.sheetA; closeSheet(true); setTimeout(() => anketa(a.id, true, a), 50); },
-  async mklink(el) { try { const r = await api('link_create', { id: +el.dataset.v, relation: el.dataset.r }); const a = S.data.sheetA; shareLink(r.link, T('link_share', { name: a.last_name + ' ' + a.first_name, rel: T('rel_' + el.dataset.r) })); } catch (e) { toast(esc(e.message), true); } },
-  async unlink(el) { if (!(await confirmSheet(T('unlink_q'), T('delete'), true))) return; try { await api('unlink', { id: +el.dataset.v, relation: el.dataset.r }); toast(T('deleted')); } catch (e) { toast(esc(e.message), true); } },
+  async mklink(el) { try { const r = await api('link_create', { id: +el.dataset.v }); const a = S.data.sheetA; shareLink(r.link, T('link_share1', { name: a.last_name + ' ' + a.first_name })); } catch (e) { toast(esc(e.message), true); } },
+  async unlink(el) { if (!(await confirmSheet(T('unlink_q'), T('delete'), true))) return; try { await api('unlink', { id: +el.dataset.v, user_id: +el.dataset.u }); toast(T('deleted')); } catch (e) { toast(esc(e.message), true); } },
   cash(el) {
     const id = +el.dataset.v;
     sheet('<h2>' + T('add_money') + '</h2><p class="note">' + T('cash_hint') + '</p><div class="field"><label for="caA">' + T('amount') + '</label><input id="caA" type="number" inputmode="numeric" min="1000"></div><div class="field"><label for="caN">' + T('note') + '</label><input id="caN" maxlength="120" placeholder="' + T('cash_ph') + '"></div><button class="btn" id="caOk">' + T('add_money') + '</button>');
@@ -857,8 +828,8 @@ const ACT = {
     sheet('<h2>' + T('adjust') + '</h2><p class="note">' + T('adjust_hint') + '</p><div class="field"><label for="adA">' + T('amount') + '</label><input id="adA" type="number" inputmode="numeric" placeholder="-10000"></div><div class="field"><label for="adN">' + T('note') + '</label><input id="adN" maxlength="120"></div><button class="btn" id="adOk">' + T('save') + '</button>');
     $('adOk').onclick = async () => { try { const r = await api('adjust', { id, amount: +$('adA').value, note: $('adN').value }); closeSheet(); toast(T('cash_ok', { bal: money(r.balance) })); refresh(); } catch (e) { toast(esc(e.message), true); } };
   },
-  barsell() { barSellSheet(0); },
-  barsellfor(el) { const id = +el.dataset.v; closeSheet(true); setTimeout(() => barSellSheet(id), 50); },
+  topup() { topupSheet(); },
+  sys(el) { S.data.sys = el.dataset.v; haptic(); refresh(); },
   async barhandle(el) { try { await api('bar_handle', { id: +el.dataset.v, give: el.dataset.g === '1' }); toast(el.dataset.g === '1' ? T('given') : T('cancelled_refund')); refresh(); } catch (e) { toast(esc(e.message), true); } },
   plans() { plansSheet(); },
   product(el) { productSheet(+el.dataset.v); },
@@ -901,13 +872,6 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('change', async (ev) => {
   const el = ev.target;
-  if (el.dataset.change === 'receipt') {
-    try {
-      S.data.rcpt = await readFile(el.files[0], 1800);
-      $('rcptBox').innerHTML = S.data.rcpt.preview ? '<img src="' + S.data.rcpt.preview + '" alt="">' : '📄 PDF · ' + esc(el.files[0].name);
-      $('paySend').disabled = false; haptic();
-    } catch (e) { toast(esc(e.message), true); }
-  }
   if (el.dataset.change === 'photo') {
     try { const p = await readFile(el.files[0], 900); await api('photo', { athlete_id: +el.dataset.id, data: p.data }); toast(T('photo_saved')); await reboot(); } catch (e) { toast(esc(e.message), true); }
   }

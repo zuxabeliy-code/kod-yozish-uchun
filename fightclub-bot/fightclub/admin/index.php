@@ -7,7 +7,7 @@ session_start_safe();
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
 
-$page = (string)($_GET['p'] ?? 'health');
+$page = (string)($_GET['p'] ?? 'app');
 $flash = [];
 
 if ($page === 'logout') {
@@ -15,6 +15,15 @@ if ($page === 'logout') {
     session_destroy();
     header('Location: ./');
     exit;
+}
+
+// iPhone/Android bosh ekraniga "ilova" bo'lib qo'shilishi uchun
+function pwa_meta(): string
+{
+    return '<link rel="manifest" href="manifest.php"><meta name="theme-color" content="#0b0b0c">'
+        . '<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">'
+        . '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="FC Admin">'
+        . '<link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">';
 }
 
 function head(string $title): void
@@ -27,8 +36,8 @@ function head(string $title): void
         }
     } catch (Throwable $ex) {
     }
-    echo '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>' . e($title) . '</title><style>
+    echo '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+        . pwa_meta() . '<title>' . e($title) . '</title><style>
 :root{--acc:' . $accent . ';--bg:#0b0b0c;--card:#151618;--line:#2a2b2e;--fg:#f2f2f0;--mute:#8d9094;--ok:#3ddc84;--warn:#ffb020;--bad:#ff4d5e}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 nav{display:flex;flex-wrap:wrap;gap:4px;padding:10px 16px;background:#101113;border-bottom:1px solid var(--line);align-items:center}
@@ -83,15 +92,33 @@ if (empty($_SESSION['admin_id'])) {
             }
         }
     }
-    head('Kirish');
-    echo '<main class="narrow"><h1>Zaxira panel</h1><p class="sub">Tizim holati va tiklash</p>';
+    head('FC Admin');
+    echo '<main class="narrow"><div style="text-align:center;margin-bottom:18px"><img src="icon-192.png" alt="" width="84" height="84" style="border-radius:20px"></div><h1 style="text-align:center">Admin panel</h1><p class="sub" style="text-align:center">' . e(setting('brand_name')) . '</p>';
     if ($error) {
         echo '<p class="bad">' . e($error) . '</p>';
     }
     echo '<form method="post" class="card">' . csrf_field()
         . '<label>Login</label><input name="login" required autofocus autocomplete="username">'
         . '<label>Parol</label><input name="password" type="password" required autocomplete="current-password">'
-        . '<button style="width:100%">Kirish</button></form></main></body></html>';
+        . '<button style="width:100%">Kirish</button></form>'
+        . '<p class="mute" style="font-size:13px;text-align:center">iPhone: Safari → Ulashish → «Bosh ekranga qo\'shish».<br>Android: Chrome → ⋮ → «Bosh ekranga qo\'shish».</p></main></body></html>';
+    exit;
+}
+
+// ===== Asosiy admin ilova (bitta sahifa) =====
+if ($page === 'app') {
+    $v = static fn(string $f): string => (string)@filemtime(ROOT . '/app/' . $f);
+    $accent = preg_match('~^#[0-9a-fA-F]{6}$~', setting('accent')) ? setting('accent') : '#D4FF00';
+    echo '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">'
+        . pwa_meta() . '<title>FC Admin</title>'
+        . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">'
+        . '<link rel="stylesheet" href="../app/app.css?v=' . $v('app.css') . '"><style id="brand-css"></style>'
+        . '<style>body{padding-top:env(safe-area-inset-top,0px)}.top{top:env(safe-area-inset-top,0px)}</style></head><body>'
+        . '<div class="boot" id="boot"><svg class="hex" viewBox="0 0 100 100"><polygon points="50,4 92,27 92,73 50,96 8,73 8,27" fill="none" stroke="' . e($accent) . '" stroke-width="7"/></svg></div>'
+        . '<header class="top" id="top"></header><div id="modes"></div><div id="safe"></div><main id="main" class="anim"></main><nav class="nav" id="nav"></nav>'
+        . '<div class="toast" id="toast"><div class="ic" id="toastIc">✓</div><div id="toastText"></div></div><canvas class="confetti" id="confetti"></canvas><div id="sheetRoot"></div>'
+        . '<script>window.FC_WEB = ' . json_encode(['csrf' => csrf_token(), 'api' => '../app/api.php', 'rescue' => './?p=health', 'logout' => './?p=logout']) . ';</script>'
+        . '<script src="../app/vendor/qrcode.js?v=' . $v('vendor/qrcode.js') . '"></script><script src="../app/app.js?v=' . $v('app.js') . '"></script></body></html>';
     exit;
 }
 $admin = ['id' => null, 'first_name' => 'Web admin', 'last_name' => '', 'tg_id' => 0];
@@ -194,7 +221,7 @@ function config_save(array $c): void
 
 head('Zaxira panel');
 $tabs = ['health' => 'Tizim holati', 'backups' => 'Zaxiralar', 'settings' => 'Sozlamalar', 'log' => 'Jurnal'];
-echo '<nav><b>' . e(setting('brand_name')) . '</b>';
+echo '<nav><a href="./" style="padding-left:0">← Admin</a><b>Favqulodda</b>';
 foreach ($tabs as $k => $label) {
     echo '<a href="?p=' . $k . '"' . ($page === $k ? ' class="on"' : '') . '>' . $label . '</a>';
 }

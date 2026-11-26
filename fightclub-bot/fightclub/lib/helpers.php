@@ -36,7 +36,15 @@ function log_msg(string $file, $data): void
 function session_start_safe(): void
 {
     if (session_status() === PHP_SESSION_NONE) {
+        // Admin web-ilovasi telefon ekranidan ochilganda har safar login so'ramasligi uchun: 30 kun
+        ini_set('session.gc_maxlifetime', '2592000');
+        @mkdir(ROOT . '/storage/sessions', 0700, true);
+        if (is_dir(ROOT . '/storage/sessions') && is_writable(ROOT . '/storage/sessions')) {
+            session_save_path(ROOT . '/storage/sessions');
+        }
         session_set_cookie_params([
+            'lifetime' => 2592000,
+            'path' => '/',
             'httponly' => true,
             'samesite' => 'Lax',
             'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',

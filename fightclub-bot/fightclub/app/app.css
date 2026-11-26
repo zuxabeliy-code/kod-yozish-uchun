@@ -187,3 +187,23 @@ h2 { margin: 6px 0 0; font: 800 italic 28px/1.05 var(--display); letter-spacing:
 
 [hidden] { display: none !important; }
 .confirm-q { font: 700 19px/1.35 var(--body); margin: 4px 0 6px; text-wrap: balance; }
+
+/* v3 */
+.fold { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.fold summary { list-style: none; cursor: pointer; padding: 15px 16px; font: 700 15px var(--body); display: flex; align-items: center; justify-content: space-between; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ''; width: 9px; height: 9px; border-right: 2px solid var(--mute); border-bottom: 2px solid var(--mute); transform: rotate(45deg); transition: transform .25s; margin-right: 4px; }
+.fold[open] summary::after { transform: rotate(-135deg); }
+.fold-b { padding: 0 14px 14px; animation: rise .3s ease both; }
+.fold-b .li { padding: 10px 0; }
+.paycard { border-radius: 20px; padding: 18px; background: linear-gradient(135deg, #1b1e15, #0f0f10 70%); border: 1.5px solid color-mix(in srgb, var(--acc) 35%, transparent); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.paycard .pc-num { font: 800 clamp(17px, 5.6vw, 24px)/1.2 ui-monospace, Menlo, monospace; letter-spacing: 1px; color: var(--fg); margin-top: 4px; white-space: nowrap; }
+.paycard .pc-holder { color: var(--mute); font-weight: 600; text-transform: uppercase; letter-spacing: 1px; font-size: 13px; }
+.steps { display: flex; align-items: center; gap: 8px; margin-bottom: -4px; }
+.steps b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--panel2); color: var(--mute); font: 800 13px var(--body); }
+.steps b.on { background: var(--acc); color: var(--acc-ink); }
+.steps i { flex: 0 0 40px; height: 3px; border-radius: 2px; background: var(--line); }
+.steps i.on { background: var(--acc); }
+.prod { display: flex; flex-direction: column; gap: 6px; }
+.prod .btn { margin-top: auto; }
+a.btn { text-decoration: none; }

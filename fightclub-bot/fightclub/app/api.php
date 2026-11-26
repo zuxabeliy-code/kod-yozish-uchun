@@ -12,12 +12,20 @@ if ($initData === '') {
 }
 $why = null;
 $from = tg_check_init_data($initData, 86400, $why);
-if (!$from) {
+$WEB = false;
+// Admin web-ilova (brauzer, login-parol): sessiya + CSRF sarlavha
+if (!$from && $initData === '') {
+    session_start_safe();
+    if (!empty($_SESSION['admin_id']) && hash_equals((string)($_SESSION['csrf'] ?? ''), (string)($_SERVER['HTTP_X_CSRF'] ?? ''))) {
+        $WEB = true;
+    }
+}
+if (!$from && !$WEB) {
     log_msg('auth', 'rad: ' . $why . ', uzunlik ' . strlen($initData) . ', ' . substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 80));
     json_out(['ok' => false, 'code' => 'auth_' . $why, 'error' => $why === 'empty' ? t('e_open_from_menu') : t('e_auth')], 401);
 }
 try {
-    $U = user_upsert($from);
+    $U = $WEB ? admin_web_user() : user_upsert($from);
 } catch (Throwable $ex) {
     log_msg('api', 'baza: ' . $ex->getMessage());
     json_out(['ok' => false, 'error' => t('e_server')], 503);
@@ -82,8 +90,7 @@ function athlete_summary(array $a, bool $withSecret): array
     if ($withSecret) {
         $out += [
             'qr' => 'FC:' . $a['qr_token'], 'doc_type' => $a['doc_type'], 'doc_number' => $a['doc_number'], 'phone' => $a['phone'], 'address' => $a['address'],
-            'parent_name' => $a['parent_name'], 'parent_phone' => $a['parent_phone'], 'height' => $a['height'] ? (int)$a['height'] : null,
-            'weight' => $a['weight'] !== null ? (float)$a['weight'] : null, 'health' => $a['health'], 'level' => $a['level'],
+            'health' => $a['health'], 'level' => $a['level'],
         ];
     }
     return $out;
@@ -149,7 +156,7 @@ try {
             }
             $list = array_map(fn($a) => athlete_summary($a, true), athletes_of($U));
             json_out(['ok' => true,
-                'me' => ['id' => (int)$U['id'], 'name' => user_name($U), 'role' => $U['role'], 'lang' => lang_cur(), 'lang_set' => (bool)$U['lang']],
+                'me' => ['id' => (int)$U['id'], 'name' => user_name($U), 'role' => $U['role'], 'lang' => lang_cur(), 'lang_set' => (bool)$U['lang']], 'web' => $WEB,
                 'perms' => ['payments' => can($U, 'payments'), 'settings' => can($U, 'settings'), 'broadcast' => can($U, 'broadcast')],
                 'brand' => ['name' => setting('brand_name'), 'sub' => setting('brand_sub'), 'accent' => setting('accent'), 'css' => setting('custom_css')],
                 'features' => $feat, 'safe_mode' => setting('safe_mode') === '1', 't' => strings_for(lang_cur()),
@@ -177,17 +184,15 @@ try {
             if ($id && !$a) {
                 fail(t('e_not_found'));
             }
-            // O'zi ro'yxatdan o'tganda: kim uchun (ota-ona yoki sportchining o'zi). Bitta akkaunt = bitta yangi anketa.
-            $rel = in_array($in['relation'] ?? '', ['parent', 'parent2', 'self'], true) ? $in['relation'] : 'parent';
+            // Bitta sportchi = bitta profil. Ota-ona va boshqalar ulash havolasi orqali shu profilga qo'shiladi.
+            $rel = 'member';
             if (!$id && !$staff && athletes_of($U)) {
                 fail(t('e_already_registered'));
             }
             $f = [
                 'last_name' => s_in('last_name', 64), 'first_name' => s_in('first_name', 64), 'middle_name' => s_in('middle_name', 64),
                 'birth_date' => s_in('birth_date', 10), 'doc_type' => s_in('doc_type', 16), 'doc_number' => strtoupper(str_replace(' ', '', s_in('doc_number', 32))),
-                'phone' => s_in('phone', 32), 'address' => s_in('address', 255), 'parent_name' => s_in('parent_name', 128), 'parent_phone' => s_in('parent_phone', 32),
-                'height' => feature_on('body') && i_in('height') ? max(50, min(230, i_in('height'))) : null,
-                'weight' => feature_on('body') && (float)($in['weight'] ?? 0) ? max(10, min(250, round((float)$in['weight'], 1))) : null,
+                'phone' => s_in('phone', 32), 'address' => s_in('address', 255),
                 'health' => feature_on('health') ? s_in('health', 500) : null,
                 'level' => feature_on('level') && in_array($in['level'] ?? '', ['new', 'mid', 'pro'], true) ? $in['level'] : null,
             ];
@@ -203,14 +208,8 @@ try {
             if (!preg_match('~^[A-ZА-ЯЁ]{1,5}-?[A-ZА-ЯЁ]{0,3}\d{5,9}$~u', $f['doc_number'])) {
                 fail(t('e_doc_num'));
             }
-            if ($f['phone'] !== '' && !preg_match('~^\+?[\d\s()-]{9,20}$~', $f['phone'])) {
+            if (!preg_match('~^\+?[\d\s()-]{9,20}$~', $f['phone'])) {
                 fail(t('e_phone'));
-            }
-            if (age_of($f['birth_date']) < 18 && ($f['parent_name'] === '' || !preg_match('~^\+?[\d\s()-]{9,20}$~', $f['parent_phone']))) {
-                fail(t('e_parent'));
-            }
-            if (!$a && !$staff && $rel === 'self' && age_of($f['birth_date']) < 14) {
-                fail(t('e_self_young'));
             }
             if (!$a && empty($in['consent'])) {
                 fail(t('e_consent'));
@@ -232,13 +231,13 @@ try {
             $pdo = db();
             $pdo->beginTransaction();
             if ($a) {
-                q('UPDATE athletes SET last_name=?, first_name=?, middle_name=?, birth_date=?, doc_type=?, doc_number=?, phone=?, address=?, parent_name=?, parent_phone=?, height=?, weight=?, health=?, level=? WHERE id = ?',
-                    [$f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'] ?: null, $f['address'] ?: null, $f['parent_name'] ?: null, $f['parent_phone'] ?: null, $f['height'], $f['weight'], $f['health'] ?: null, $f['level'], $a['id']]);
+                q('UPDATE athletes SET last_name=?, first_name=?, middle_name=?, birth_date=?, doc_type=?, doc_number=?, phone=?, address=?, health=?, level=? WHERE id = ?',
+                    [$f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'], $f['address'] ?: null, $f['health'] ?: null, $f['level'], $a['id']]);
                 $aid = (int)$a['id'];
             } else {
-                q('INSERT INTO athletes (parent_user_id, last_name, first_name, middle_name, birth_date, doc_type, doc_number, phone, address, parent_name, parent_phone, height, weight, health, level, qr_token, shifts_count, consent_at)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())',
-                    [$staff ? null : $U['id'], $f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'] ?: null, $f['address'] ?: null, $f['parent_name'] ?: null, $f['parent_phone'] ?: null, $f['height'], $f['weight'], $f['health'] ?: null, $f['level'], rand_token(18), count($shiftIds)]);
+                q('INSERT INTO athletes (parent_user_id, last_name, first_name, middle_name, birth_date, doc_type, doc_number, phone, address, health, level, qr_token, shifts_count, consent_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())',
+                    [$staff ? null : $U['id'], $f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'], $f['address'] ?: null, $f['health'] ?: null, $f['level'], rand_token(18), count($shiftIds)]);
                 $aid = (int)$pdo->lastInsertId();
                 q('UPDATE athletes SET code = ? WHERE id = ?', [setting('code_prefix') . '-' . str_pad((string)$aid, 4, '0', STR_PAD_LEFT), $aid]);
                 if (!$staff) {
@@ -261,7 +260,7 @@ try {
                     notify_staff('coach', t('n_new_athlete', ['name' => e(athlete_full($na)), 'code' => e($na['code'])], 'uz'));
                 }
             }
-            json_out(['ok' => true, 'athlete' => athlete_summary($na, true), 'link' => $link, 'relation' => $rel]);
+            json_out(['ok' => true, 'athlete' => athlete_summary($na, true), 'link' => $link]);
 
         case 'photo':
             need_feature('photo');
@@ -492,7 +491,7 @@ try {
             }
             $sum = athlete_summary($a, true);
             unset($sum['qr']);
-            $sum['linked'] = array_map(fn($u) => ['name' => trim($u['first_name'] . ' ' . $u['last_name']) . ($u['username'] ? ' @' . $u['username'] : ''), 'relation' => $u['relation'], 'blocked' => (bool)$u['is_blocked']], athlete_linked_users((int)$a['id']));
+            $sum['linked'] = array_map(fn($u) => ['user_id' => (int)$u['id'], 'name' => trim($u['first_name'] . ' ' . $u['last_name']) . ($u['username'] ? ' @' . $u['username'] : ''), 'blocked' => (bool)$u['is_blocked']], athlete_linked_users((int)$a['id']));
             $sum['visits'] = array_map(fn($r) => ['day' => $r['day'], 'in' => date('H:i', strtotime($r['check_in'])), 'out' => $r['check_out'] ? date('H:i', strtotime($r['check_out'])) : null],
                 q('SELECT * FROM attendance WHERE athlete_id = ? ORDER BY day DESC LIMIT 20', [$a['id']])->fetchAll());
             // Tahlil: jami kelishlar, oxirgi 30 kun, rejadagi mashg'ulotlarga nisbatan davomat foizi
@@ -534,16 +533,15 @@ try {
             // Telegramga ulash havolasi: ota-ona, ikkinchi ota-ona yoki sportchining o'zi
             need('coach');
             $a = athlete_get(i_in('id'));
-            $rel = s_in('relation', 16);
-            if (!$a || !in_array($rel, ['parent', 'parent2', 'self'], true)) {
+            if (!$a) {
                 fail(t('e_not_found'));
             }
-            json_out(['ok' => true, 'link' => link_create((int)$a['id'], $rel, $U)]);
+            json_out(['ok' => true, 'link' => link_create((int)$a['id'], 'member', $U)]);
 
         case 'unlink':
             need('admin');
-            q('DELETE FROM athlete_users WHERE athlete_id = ? AND relation = ?', [i_in('id'), s_in('relation', 16)]);
-            log_action($U, 'Telegram uzildi: #' . i_in('id') . ' ' . s_in('relation', 16));
+            q('DELETE FROM athlete_users WHERE athlete_id = ? AND user_id = ?', [i_in('id'), i_in('user_id')]);
+            log_action($U, 'Telegram uzildi: sportchi #' . i_in('id') . ', foydalanuvchi #' . i_in('user_id'));
             json_out(['ok' => true]);
 
         case 'cash':
@@ -722,11 +720,11 @@ try {
             $file = ROOT . '/storage/cache/sportchilar-' . date('Ymd-His') . '-' . rand_token(4) . '.csv';
             $fh = fopen($file, 'w');
             fwrite($fh, "\xEF\xBB\xBF");
-            fputcsv($fh, ['ID', 'Familiya', 'Ism', 'Otasining ismi', "Tug'ilgan", 'Hujjat', 'Raqam', 'Telefon', 'Ota-ona', 'Ota-ona tel.', 'Smenlar', "To'langan sanagacha", 'Bu oy keldi'], ';');
+            fputcsv($fh, ['ID', 'Familiya', 'Ism', 'Otasining ismi', "Tug'ilgan", 'Hujjat', 'Raqam', 'Telefon', 'Manzil', 'Smenlar', "To'langan sanagacha", 'Bu oy keldi'], ';');
             foreach (q("SELECT * FROM athletes WHERE status = 'active' ORDER BY last_name")->fetchAll() as $a) {
                 $sh = implode(', ', array_map(fn($s) => $s['name'], athlete_shift_rows((int)$a['id'])));
                 $m = (int)q("SELECT COUNT(*) FROM attendance WHERE athlete_id = ? AND day >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [$a['id']])->fetchColumn();
-                fputcsv($fh, [$a['code'], $a['last_name'], $a['first_name'], $a['middle_name'], $a['birth_date'], $a['doc_type'], $a['doc_number'], $a['phone'], $a['parent_name'], $a['parent_phone'], $sh, $a['paid_until'], $m], ';');
+                fputcsv($fh, [$a['code'], $a['last_name'], $a['first_name'], $a['middle_name'], $a['birth_date'], $a['doc_type'], $a['doc_number'], $a['phone'], $a['address'], $sh, $a['paid_until'], $m], ';');
             }
             fclose($fh);
             $ok = tg_document((int)$U['tg_id'], $file, '📊 Sportchilar ro\'yxati · ' . date('d.m.Y'), 'sportchilar-' . date('Y-m-d') . '.csv');
@@ -766,15 +764,6 @@ try {
                 'today' => (int)q("SELECT COALESCE(SUM(amount),0) FROM bar_orders WHERE status = 'given' AND DATE(created_at) = CURDATE()")->fetchColumn(),
                 'recent' => q("SELECT o.name, o.qty, o.amount, o.status, o.created_at, a.last_name, a.first_name FROM bar_orders o JOIN athletes a ON a.id = o.athlete_id ORDER BY o.id DESC LIMIT 15")->fetchAll(),
             ]);
-
-        case 'bar_sell':
-            need('coach');
-            $a = athlete_get(i_in('athlete_id'));
-            if (!$a || $a['status'] !== 'active') {
-                fail(t('e_not_found'));
-            }
-            $r = bar_buy($U, $a, i_in('product_id'), max(1, i_in('qty')), true);
-            json_out(['ok' => true, 'balance' => $r['balance']]);
 
         case 'bar_handle':
             need('coach');

@@ -59,7 +59,6 @@ function setting_set(string $k, string $v): void
 // kalit => [guruh, nomi, tayyor (1) yoki keyingi bosqich (0), yadro (xavfsiz rejimda ham ishlaydi)]
 const FEATURES = [
     'photo' => ['Anketa', 'Rasm 3x4', 1, 1],
-    'body' => ['Anketa', "Bo'y va vazn", 1, 0],
     'health' => ['Anketa', "Sog'liq holati", 1, 0],
     'level' => ['Anketa', 'Tajriba darajasi', 1, 0],
     'qr' => ['Davomat', 'QR davomat', 1, 1],
@@ -148,6 +147,20 @@ function user_upsert(array $from): array
         $u['role'] = 'coach'; // eski 'owner' roli
     }
     return $u;
+}
+
+// Admin web-ilovasi (login-parol) uchun foydalanuvchi: config'dagi birinchi admin Telegram akkaunti yoki virtual admin
+function admin_web_user(): array
+{
+    $ids = array_map('intval', (array)cfg('bot.admin_ids', []));
+    if ($ids) {
+        $u = row('SELECT * FROM users WHERE tg_id = ?', [$ids[0]]);
+        if ($u) {
+            $u['role'] = 'admin';
+            return $u;
+        }
+    }
+    return ['id' => null, 'tg_id' => $ids[0] ?? 0, 'first_name' => 'Admin', 'last_name' => '', 'username' => null, 'role' => 'admin', 'lang' => 'uz'];
 }
 
 function role_at_least(array $u, string $role): bool
