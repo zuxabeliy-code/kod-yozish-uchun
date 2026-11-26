@@ -1,6 +1,6 @@
 # FIGHT CLUB — Telegram bot + Mini App: texnik topshiriq
 
-Holat: reja kelishilmoqda. Kod hali yozilmagan (START kutilmoqda).
+Holat: 1-versiya yozildi va sinaldi (`fightclub/`, `fightclub.zip`). Keyingi bosqich funksiyalari admin panelda "Keyingi bosqichda" deb belgilangan.
 
 ## Asosiy qarorlar
 - Bitta zal: FIGHT CLUB (kikboks), 1-maktab.

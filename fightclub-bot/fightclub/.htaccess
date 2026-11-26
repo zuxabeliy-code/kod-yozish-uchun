@@ -1,0 +1,14 @@
+Options -Indexes
+DirectoryIndex index.php
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  # Payme Basic Auth sarlavhasi CGI/FastCGI hostinglarda yo'qolmasligi uchun
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  # Ichki papkalarni brauzerdan yopish
+  RewriteRule ^(config|storage|lib|database|lang)(/|$) - [F,L]
+</IfModule>
+
+<FilesMatch "^(bootstrap\.php|\.)">
+  Require all denied
+</FilesMatch>

@@ -168,7 +168,17 @@ let role='sport', tab='karta';
 const S={checks:[{n:'Karimov Sardor',s:'2 smen · 400 000',t:'Bugun 10:24'},{n:'Yusupova Madina',s:'1 smen · 250 000',t:'Bugun 09:12'},{n:'Tursunov Bekzod',s:'3 smen · 520 000',t:'Kecha 21:40'}],
   people:[['AA','Aliyev Ali','2 smen',"to'langan"],['KS','Karimov Sardor','2 smen','tekshiruvda'],['RJ','Rahimov Jasur','1 smen','qarzdor'],['YM','Yusupova Madina','1 smen','tekshiruvda'],['NO','Nazarov Otabek','3 smen',"to'langan"],['TB','Tursunov Bekzod','3 smen','tekshiruvda'],['XD','Xolmatov Doston','2 smen','qarzdor'],['SA',"Sobirova Aziza",'1 smen',"to'langan"]],
   shifts:[['1-smen','09:00–10:30','Du, Chor, Ju',14,20,250000],['2-smen','15:00–16:30','Du, Chor, Ju',20,20,250000],['3-smen','18:00–19:30','Se, Pay, Sha',11,20,250000]],
-  prices:[250000,400000,520000], scanned:false, toggles:null};
+  prices:[250000,400000,520000], scanned:false, toggles:null,
+  today:'Ju', day:'Ju', ready:{},
+  catalog:['Perchatka','Shlem','Skakalka','Futbolka','Bint','Kapa','Krossovka','Suv','Sochiq','Shin himoya'],
+  types:['Texnika','Kross + Fizika','Sparring','Fizika (OFP)','Lapa ishi','Cho\'zilish'],
+  plan:{Du:{t:'Texnika',n:"Zarba kombinatsiyalari, oyoq ishi",i:['Perchatka','Bint','Skakalka','Kapa']},
+        Se:{t:'Fizika (OFP)',n:"Kuch mashqlari, press",i:['Futbolka','Krossovka','Suv']},
+        Chor:{t:'Lapa ishi',n:"Lapada seriyali zarbalar",i:['Perchatka','Bint','Sochiq']},
+        Pay:{t:'Texnika',n:"Himoya va kontrataka",i:['Perchatka','Bint','Kapa']},
+        Ju:{t:'Kross + Fizika',n:"3 km yugurish, keyin OFP doira mashqlari",i:['Krossovka','Futbolka','Skakalka','Suv']},
+        Sha:{t:'Sparring',n:"Yengil sparring, juftlikda",i:['Perchatka','Shlem','Kapa','Bint','Shin himoya']}}};
+const DAYS=[['Du','Dushanba'],['Se','Seshanba'],['Chor','Chorshanba'],['Pay','Payshanba'],['Ju','Juma'],['Sha','Shanba']];
 const FEATURES={"Anketa":[["Rasm 3x4","Karta va skanerda chiqadi"],["Bo'y va vazn","Vazn toifasi uchun"],["Sog'liq holati","Trener oldindan biladi"],["Tajriba darajasi",""]],
  "Davomat":[["QR davomat","Skaner va KELDI tugmasi"],["Eslatmalar","Mashg'ulot va to'lov oldidan"],["Jadval","Haftalik jadval"],["Murabbiylar","Trener profillari"]],
  "To'lov":[["Qarzdorlar ro'yxati",""],["Chegirma va promo",""],["Abonement muzlatish",""],["Plastik karta","10 000 so'm"]],
