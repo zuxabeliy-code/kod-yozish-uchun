@@ -207,3 +207,6 @@ h2 { margin: 6px 0 0; font: 800 italic 28px/1.05 var(--display); letter-spacing:
 .prod { display: flex; flex-direction: column; gap: 6px; }
 .prod .btn { margin-top: auto; }
 a.btn { text-decoration: none; }
+
+.fold-b.roster { display: flex; flex-direction: column; gap: 10px; }
+.fold-b.roster .box { background: var(--panel2); }

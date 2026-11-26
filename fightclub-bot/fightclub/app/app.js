@@ -421,16 +421,21 @@ function anketa(id, staff, preset) {
 VIEW.scan = async () => {
   const r = await api('roster');
   let html = '<h2>' + T('attendance') + '</h2><div class="cam" data-act="scanqr"><i style="left:22px;top:22px;border-right:0;border-bottom:0"></i><i style="right:22px;top:22px;border-left:0;border-bottom:0"></i><i style="left:22px;bottom:22px;border-right:0;border-top:0"></i><i style="right:22px;bottom:22px;border-left:0;border-top:0"></i><div class="ln"></div><b>' + T('tap_to_scan') + '</b></div>';
-  if (!r.roster.length) html += '<div class="box empty">' + T('no_shift_today') + '</div>';
+  if (!r.roster.length) return html + '<div class="box empty">' + T('no_shift_today') + '</div>';
+  // Smenalar ro'yxati bitta tugma ostida yig'ilgan: bosilganda ochiladi
+  const came = r.roster.reduce((n, s) => n + s.list.filter((x) => x.in).length, 0), total = r.roster.reduce((n, s) => n + s.list.length, 0);
+  let inner = '';
   r.roster.forEach((s) => {
     const came = s.list.filter((x) => x.in).length;
-    html += '<div class="box"><div class="row"><div class="f1"><b>' + esc(s.name) + '</b> <span class="mute" style="font-size:13px">' + s.start + '–' + s.end + '</span></div><span class="pill p-acc">' + came + '/' + s.list.length + '</span></div><div class="list">'
+    inner += '<div class="box"><div class="row"><div class="f1"><b>' + esc(s.name) + '</b> <span class="mute" style="font-size:13px">' + s.start + '–' + s.end + '</span></div><span class="pill p-acc">' + came + '/' + s.list.length + '</span></div><div class="list">'
       + (s.list.length ? s.list.map((a) => '<div class="li"><span data-act="athlete" data-v="' + a.id + '" style="display:contents;cursor:pointer">' + av(a.photo, a.name) + '<div class="t"><b>' + esc(a.name) + '</b><span>' + (a.in ? T('came_at', { time: a.in }) + (a.out ? ' · ' + T('left_at', { time: a.out }) : '') : (a.paid ? T('not_came') : T('unpaid'))) + '</span></div></span>'
         + (a.in ? (a.out ? '<span class="pill p-mute">' + a.out + '</span>' : '<button class="btn sm ghost" data-act="checkout" data-v="' + a.id + '">' + T('left_btn') + '</button>') : '<button class="btn sm" data-act="checkin" data-v="' + a.id + '" data-s="' + s.id + '">✓</button>') + '</div>').join('') : '<div class="empty" style="padding:10px">—</div>')
       + '</div><button class="btn sm red" style="margin-top:10px" data-act="cancelshift" data-v="' + s.id + '">' + T('cancel_today') + '</button></div>';
   });
+  html += '<details class="fold" id="rosterFold"' + (S.data.rosterOpen ? ' open' : '') + '><summary><span>📋 ' + esc(r.roster.map((s) => s.name).join(', ')) + '</span><span class="pill p-acc" style="margin-left:auto;margin-right:10px">' + came + '/' + total + '</span></summary><div class="fold-b roster">' + inner + '</div></details>';
   return html;
 };
+AFTER.scan = () => { const f = $('rosterFold'); if (f) f.ontoggle = () => { S.data.rosterOpen = f.open; }; };
 
 function showScanned(a) {
   const t = a.today[0];
@@ -453,7 +458,6 @@ VIEW.dash = async () => {
     + '<div class="stat" data-act="tab" data-v="receipts" style="cursor:pointer"><div class="k">' + T('receipts_wait') + '</div><div class="n ' + (d.pending ? 'warnc' : '') + '">' + d.pending + '</div></div>'
     + (d.debtors !== null ? '<div class="stat" data-act="debtors" style="cursor:pointer"><div class="k">' + T('debtors') + '</div><div class="n ' + (d.debtors ? 'badc' : '') + '">' + d.debtors + '</div></div>' : '') + '</div>'
     + (d.revenue !== undefined ? '<div class="box"><div class="k">' + T('revenue_month') + '</div><div class="v" style="font-size:26px">' + money(d.revenue) + '</div></div>' : '')
-    + '<div class="grid2"><button class="btn" data-act="tab" data-v="scan">' + T('open_scanner') + '</button><button class="btn ghost" data-act="addathlete">+ ' + T('add_athlete') + '</button></div>'
     + '<div class="grid2">' + (feat('day_plan') ? '<button class="btn ghost" data-act="plans">🥊 ' + T('day_plan_short') + '</button>' : '') + (feat('broadcast') ? '<button class="btn ghost" data-act="bcast">📢 ' + T('broadcast') + '</button>' : '') + '</div>'
     + (feat('stats') ? '<div class="box"><div class="k">' + T('attendance_7') + '</div><div class="bars">' + d.chart.map((x, i) => '<div class="' + (i === 6 ? 'hi' : '') + '" style="height:' + Math.max(4, x.n / max * 100) + '%;animation-delay:' + i * 40 + 'ms"><em>' + (x.n || '') + '</em><span>' + wdName(x.wd).slice(0, 2) + '</span></div>').join('') + '</div></div>' : '')
     + (d.churn.length ? '<div class="box"><div class="k">' + T('churn_title') + '</div><div class="list">' + d.churn.map((c) => '<div class="li tap" data-act="athlete" data-v="' + c.id + '">' + av(null, c.name) + '<div class="t"><b>' + esc(c.name) + '</b><span>' + (c.last ? T('last_visit', { date: fmtD(c.last) }) : T('never_came')) + '</span></div><span class="pill p-warn">' + T('risk') + '</span></div>').join('') + '</div></div>' : '');
