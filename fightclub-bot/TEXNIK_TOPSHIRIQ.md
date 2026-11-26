@@ -38,6 +38,30 @@ Holat: reja kelishilmoqda. Kod hali yozilmagan (START kutilmoqda).
 - Marketing: ommaviy xabar, statistika, Excel, referal, tug'ilgan kun tabrigi, sinov mashg'uloti, fikr va baho.
 - Zal: elektron karta, kutish navbati, do'kon, bir nechta admin (rollar), zaxira nusxa.
 
+- Zamonaviy: animatsiyalar (haptic, konfetti), streak, oylik sertifikat PDF, galereya.
+- Aqlli: ketib qolish xavfi, oylik hisobot ota-onaga, ovozli xabar.
+- Standart holat: HAMMA funksiyalar yoqiq chiqadi.
+
+## Narx va abonement
+- Oylik abonement: to'langan kundan 30 kun.
+- 1, 2, 3 smen uchun alohida narx (zal egasi yozadi).
+- Avto "chiqdi": smen tugash vaqtida (qo'lda soat yozish ham mumkin).
+
+## Rollar (aniqlashtirilgan)
+- Tizim admini (Zuxa): funksiyalar, brend, dizayn, zal egasini qo'shish.
+- Zal egasi: hamma ish va pul.
+- Yollangan trener: o'z guruhi, davomat, skaner; pulni ko'rmaydi.
+
+## Ziddiyat yechimlari
+- Plastik karta yoqiq bo'lsa rasm majburiy.
+- Sinov mashg'uloti uchun alohida limit.
+- Trener matnlari avtomatik tarjima qilinmaydi.
+
+## White-label (boshqa zalga sotish)
+- Brend sozlamalari: nom, logo, ranglar, matnlar, tillar, valyuta, karta narxi — hammasi admin paneldan.
+- Kodda "FIGHT CLUB" qattiq yozilmaydi; har bir mijoz o'z hostingiga alohida o'rnatadi (alohida baza).
+- Hozirgi o'rnatish: FIGHT CLUB, VOLT.
+
 ## Qo'shimcha talablar
 - Dizayn muharriri: bosh admin ranglarni qo'lda tanlaydi + "maxsus CSS" maydoni (faqat CSS, JS emas).
 - MCP server: Claude orqali botni boshqarish (sportchilar, smenlar, sozlamalar, xabarlar). Kodni o'zgartirish GitHub orqali.
