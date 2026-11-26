@@ -42,12 +42,31 @@ function tg_send(int $chatId, string $text, ?array $keyboard = null): ?array
 }
 
 // Mini App initData tekshiruvi. To'g'ri bo'lsa user massivini qaytaradi.
-function tg_check_init_data(string $initData, int $maxAge = 86400): ?array
+// $why ga rad etilish sababi yoziladi (logga).
+function tg_check_init_data(string $initData, int $maxAge = 86400, ?string &$why = null): ?array
 {
-    parse_str($initData, $data);
+    $why = null;
+    if ($initData === '') {
+        $why = 'empty';
+        return null;
+    }
+    // parse_str "+" va nuqtali kalitlarni buzishi mumkin, shuning uchun qo'lda ajratamiz
+    $data = [];
+    foreach (explode('&', $initData) as $pair) {
+        if ($pair === '') {
+            continue;
+        }
+        $kv = explode('=', $pair, 2);
+        $data[rawurldecode($kv[0])] = rawurldecode($kv[1] ?? '');
+    }
     $hash = $data['hash'] ?? '';
     unset($data['hash']);
-    if (!$hash || empty($data['auth_date']) || time() - (int)$data['auth_date'] > $maxAge) {
+    if (!$hash || empty($data['auth_date'])) {
+        $why = 'no_hash';
+        return null;
+    }
+    if (time() - (int)$data['auth_date'] > $maxAge) {
+        $why = 'expired';
         return null;
     }
     ksort($data);
@@ -57,10 +76,16 @@ function tg_check_init_data(string $initData, int $maxAge = 86400): ?array
     }
     $secret = hash_hmac('sha256', (string)cfg('bot.token'), 'WebAppData', true);
     $check = hash_hmac('sha256', implode("\n", $pairs), $secret);
-    if (!hash_equals($check, $hash)) {
+    if (!hash_equals($check, strtolower($hash))) {
+        $why = 'bad_hash';
         return null;
     }
-    return json_decode($data['user'] ?? '{}', true) ?: null;
+    $user = json_decode($data['user'] ?? '', true);
+    if (!is_array($user) || empty($user['id'])) {
+        $why = 'no_user';
+        return null;
+    }
+    return $user;
 }
 
 function tg_document(int $chatId, string $path, string $caption = '', string $name = ''): ?array

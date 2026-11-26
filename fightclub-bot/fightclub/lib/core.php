@@ -20,9 +20,12 @@ const DEFAULT_SETTINGS = [
     'rules' => "Mashg'ulotga 10 daqiqa oldin keling.\nKartani yo'qotsangiz, qayta chiqarish pullik va eski QR bekor qilinadi.\nAbonement to'langan kundan 30 kun amal qiladi.",
     'items_catalog' => "Perchatka\nShlem\nSkakalka\nFutbolka\nBint\nKapa\nKrossovka\nSuv\nSochiq\nShin himoya",
     'safe_mode' => '0',
-    'coach_perms' => '{"payments":false,"shifts":false,"broadcast":false}',
     'schema_version' => '1',
+    'mcp_key' => '',
 ];
+
+// Baza versiyasi: yangi ZIP yuklanganda migratsiya avtomatik ishlaydi
+const DB_VERSION = 2;
 
 function setting(string $k): string
 {
@@ -64,9 +67,10 @@ const FEATURES = [
     'reminders' => ['Davomat', 'Eslatmalar', 1, 0],
     'schedule' => ['Davomat', 'Jadval', 1, 1],
     'day_plan' => ['Davomat', "Bugungi mashg'ulot", 1, 0],
-    'coaches' => ['Davomat', 'Murabbiylar', 1, 0],
+    'coaches' => ['Davomat', 'Trenerlar ro\'yxati', 1, 0],
     'debtors' => ["To'lov", "Qarzdorlar ro'yxati", 1, 0],
     'plastic_card' => ["To'lov", 'Plastik karta', 1, 0],
+    'auto_vznos' => ["To'lov", 'Vznosni balansdan avtomatik yechish', 1, 1],
     'promo' => ["To'lov", 'Chegirma va promo', 0, 0],
     'freeze' => ["To'lov", 'Abonement muzlatish', 0, 0],
     'streak' => ['Rivojlanish', 'Streak (ketma-ket)', 1, 0],
@@ -84,7 +88,9 @@ const FEATURES = [
     'gallery' => ['Marketing', 'Galereya', 0, 0],
     'churn' => ['Zal', 'Ketib qolish xavfi', 1, 0],
     'waitlist' => ['Zal', 'Kutish navbati', 0, 0],
-    'shop' => ['Zal', "Do'kon", 0, 0],
+    'bar' => ['Zal', 'Bar (mahsulotlar)', 1, 0],
+    'scheduled' => ['Zal', 'Rejali xabarlar', 1, 0],
+    'mcp' => ['Zal', 'MCP (Claude orqali boshqarish)', 1, 0],
     'monthly_report' => ['Zal', 'Oylik hisobot ota-onaga', 0, 0],
     'backup' => ['Zal', 'Kunlik zaxira nusxa', 1, 1],
     'animations' => ['Zal', 'Animatsiyalar', 1, 0],
@@ -125,7 +131,7 @@ function features_state(): array
 }
 
 // ===== Foydalanuvchilar va rollar =====
-const ROLE_RANK = ['user' => 0, 'coach' => 1, 'owner' => 2, 'admin' => 3];
+const ROLE_RANK = ['user' => 0, 'coach' => 1, 'admin' => 3];
 
 function user_upsert(array $from): array
 {
@@ -138,6 +144,9 @@ function user_upsert(array $from): array
         q("UPDATE users SET role = 'admin' WHERE id = ?", [$u['id']]);
         $u['role'] = 'admin';
     }
+    if (!isset(ROLE_RANK[$u['role']])) {
+        $u['role'] = 'coach'; // eski 'owner' roli
+    }
     return $u;
 }
 
@@ -146,17 +155,13 @@ function role_at_least(array $u, string $role): bool
     return (ROLE_RANK[$u['role']] ?? 0) >= ROLE_RANK[$role];
 }
 
-// Trener uchun qo'shimcha ruxsatlar: payments, shifts, broadcast
+// Trener: to'lov, balans, davomat, bar, ommaviy xabar. Admin: hammasi + sozlamalar.
 function can(array $u, string $perm): bool
 {
-    if (role_at_least($u, 'owner')) {
-        return true;
+    if ($perm === 'settings') {
+        return role_at_least($u, 'admin');
     }
-    if ($u['role'] !== 'coach') {
-        return false;
-    }
-    $p = json_decode(setting('coach_perms'), true) ?: [];
-    return !empty($p[$perm]);
+    return role_at_least($u, 'coach');
 }
 
 function user_name(array $u): string
@@ -187,12 +192,30 @@ function athlete_get(int $id): ?array
 // Foydalanuvchi shu sportchini boshqara oladimi (ota-ona yoki o'zi)
 function athlete_owned(array $u, int $id): ?array
 {
-    return row("SELECT * FROM athletes WHERE id = ? AND (parent_user_id = ? OR own_user_id = ?) AND status = 'active'", [$id, $u['id'], $u['id']]);
+    return row("SELECT a.* FROM athletes a JOIN athlete_users l ON l.athlete_id = a.id AND l.user_id = ? WHERE a.id = ? AND a.status = 'active'", [$u['id'], $id]);
 }
 
 function athletes_of(array $u): array
 {
-    return q("SELECT * FROM athletes WHERE (parent_user_id = ? OR own_user_id = ?) AND status = 'active' ORDER BY id", [$u['id'], $u['id']])->fetchAll();
+    return q("SELECT a.*, l.relation FROM athletes a JOIN athlete_users l ON l.athlete_id = a.id AND l.user_id = ? WHERE a.status = 'active' ORDER BY a.id", [$u['id']])->fetchAll();
+}
+
+function athlete_link_user(int $athleteId, int $userId, string $relation): void
+{
+    q('INSERT INTO athlete_users (athlete_id, user_id, relation) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE relation = VALUES(relation)', [$athleteId, $userId, $relation]);
+}
+
+// Telegramga ulash havolasi (ota-ona, ikkinchi ota-ona yoki sportchining o'zi)
+function link_create(int $athleteId, string $relation, ?array $by): string
+{
+    $tok = rand_token(8);
+    q('INSERT INTO link_tokens (token, athlete_id, relation, created_by) VALUES (?, ?, ?, ?)', [$tok, $athleteId, $relation, $by['id'] ?? null]);
+    return 'https://t.me/' . cfg('bot.username') . '?start=lnk_' . $tok;
+}
+
+function athlete_linked_users(int $athleteId): array
+{
+    return q('SELECT u.id, u.tg_id, u.first_name, u.last_name, u.username, u.lang, u.is_blocked, l.relation FROM athlete_users l JOIN users u ON u.id = l.user_id WHERE l.athlete_id = ? ORDER BY l.created_at', [$athleteId])->fetchAll();
 }
 
 function athlete_shift_rows(int $athleteId): array
@@ -280,22 +303,23 @@ function day_plan_for(int $wd, int $shiftId = 0): ?array
 // Sportchining ota-onasi va o'ziga (o'z tilida) xabar yuboradi
 function notify_athlete(array $a, string $key, array $vars = []): void
 {
-    $ids = array_unique(array_filter([(int)$a['parent_user_id'], (int)($a['own_user_id'] ?? 0)]));
-    if (!$ids) {
-        return;
-    }
-    $in = implode(',', array_fill(0, count($ids), '?'));
-    foreach (q("SELECT * FROM users WHERE id IN ($in) AND is_blocked = 0", array_values($ids))->fetchAll() as $u) {
-        tg_send((int)$u['tg_id'], t($key, $vars + ['name' => e(athlete_full($a))], $u['lang'] ?: 'uz'));
+    foreach (athlete_linked_users((int)$a['id']) as $u) {
+        if (!$u['is_blocked']) {
+            tg_send((int)$u['tg_id'], t($key, $vars + ['name' => e(athlete_full($a))], $u['lang'] ?: 'uz'));
+        }
     }
 }
 
-function notify_staff(string $minRole, string $text, ?string $perm = null): void
+function staff_users(string $minRole = 'coach'): array
 {
-    foreach (q('SELECT * FROM users WHERE is_blocked = 0 AND role IN (' . implode(',', array_map(fn($r) => db()->quote($r), array_keys(array_filter(ROLE_RANK, fn($v) => $v >= ROLE_RANK[$minRole])))) . ')')->fetchAll() as $u) {
-        if ($perm === null || can($u, $perm)) {
-            tg_send((int)$u['tg_id'], $text);
-        }
+    $roles = array_keys(array_filter(ROLE_RANK, fn($v) => $v >= ROLE_RANK[$minRole]));
+    return q('SELECT * FROM users WHERE is_blocked = 0 AND role IN (' . implode(',', array_fill(0, count($roles), '?')) . ')', $roles)->fetchAll();
+}
+
+function notify_staff(string $minRole, string $text, ?array $kb = null): void
+{
+    foreach (staff_users($minRole) as $u) {
+        tg_send((int)$u['tg_id'], $text, $kb);
     }
 }
 
@@ -318,50 +342,6 @@ function app_url(): string
 function card_sign(int $athleteId): string
 {
     return substr(hash_hmac('sha256', 'card:' . $athleteId, (string)cfg('bot.secret')), 0, 24);
-}
-
-// ===== To'lovni ko'rib chiqish (ilova va bot ishlatadi) =====
-function payment_review(array $by, int $id, bool $ok, string $reason = ''): array
-{
-    if (!can($by, 'payments')) {
-        throw new RuntimeException("Ruxsat yo'q");
-    }
-    $pdo = db();
-    $pdo->beginTransaction();
-    try {
-        $p = row("SELECT * FROM payments WHERE id = ? FOR UPDATE", [$id]);
-        if (!$p) {
-            throw new RuntimeException("To'lov topilmadi");
-        }
-        if ($p['status'] !== 'pending') {
-            throw new RuntimeException("Bu to'lov allaqachon ko'rib chiqilgan");
-        }
-        $a = athlete_get((int)$p['athlete_id']);
-        q('UPDATE payments SET status = ?, reason = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?', [$ok ? 'approved' : 'rejected', $ok ? null : clip($reason, 255), $by['id'], $id]);
-        if ($ok && $a) {
-            if ($p['kind'] === 'card') {
-                q("UPDATE card_orders SET status = 'paid' WHERE payment_id = ?", [$id]);
-            } else {
-                $from = ($a['paid_until'] && $a['paid_until'] >= date('Y-m-d')) ? $a['paid_until'] : date('Y-m-d', strtotime('-1 day'));
-                $until = date('Y-m-d', strtotime($from . ' +30 days'));
-                q('UPDATE athletes SET paid_until = ?, shifts_count = ? WHERE id = ?', [$until, (int)$p['shifts_count'], $a['id']]);
-                $a['paid_until'] = $until;
-            }
-        }
-        $pdo->commit();
-    } catch (Throwable $ex) {
-        $pdo->rollBack();
-        throw $ex;
-    }
-    if ($a) {
-        if ($ok) {
-            notify_athlete($a, $p['kind'] === 'card' ? 'n_card_ok' : 'n_pay_ok', ['date' => $a['paid_until'] ? date('d.m.Y', strtotime($a['paid_until'])) : '']);
-        } else {
-            notify_athlete($a, 'n_pay_bad', ['reason' => e($reason ?: '—')]);
-        }
-        log_action($by, ($ok ? 'Tasdiqladi' : 'Rad etdi') . ": to'lov #{$id}, " . athlete_full($a) . ', ' . money((int)$p['amount']));
-    }
-    return $p;
 }
 
 // ===== Davomat =====

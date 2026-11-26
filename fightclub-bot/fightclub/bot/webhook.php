@@ -23,7 +23,9 @@ cron_maybe_background();
 
 function main_menu(array $u): array
 {
-    $kb = [[['text' => t('menu_app'), 'web_app' => ['url' => app_url()]]],
+    // Ilova klaviatura tugmasidan emas, inline tugma va menyu tugmasidan ochiladi:
+    // klaviatura tugmasi orqali ochilganda Telegram foydalanuvchi ma'lumotini to'liq bermasligi mumkin.
+    $kb = [[['text' => t('menu_app')]],
         [['text' => t('menu_card')], ['text' => t('menu_today')]],
         [['text' => t('menu_pay')], ['text' => t('menu_lang')]]];
     if (feature_on('broadcast') && can($u, 'broadcast')) {
@@ -84,6 +86,8 @@ function handle_update(array $update): void
             return;
         }
         tg_send($chat, t('welcome', ['brand' => e(setting('brand_name')), 'name' => e($msg['from']['first_name'] ?? '')]), main_menu($u));
+        tg_send($chat, t('open_app_hint'), app_button());
+        tg('setChatMenuButton', ['chat_id' => $chat, 'menu_button' => ['type' => 'web_app', 'text' => t('menu_btn'), 'web_app' => ['url' => app_url()]]]);
         return;
     }
     if (!$u['lang']) {
@@ -105,14 +109,18 @@ function handle_update(array $update): void
             }
             break;
 
+        case 'menu_app':
+            tg_send($chat, t('open_app_hint'), app_button());
+            break;
+
         case 'menu_today':
             tg_send($chat, today_text($u), app_button('home'));
             break;
 
         case 'menu_pay':
             $list = athletes_of($u);
-            $lines = array_map(fn($a) => '• ' . e(athlete_full($a)) . ': ' . (athlete_is_paid($a) ? t('paid_until', ['date' => date('d.m.Y', strtotime($a['paid_until']))]) : t('not_paid')), $list);
-            tg_send($chat, t('pay_text') . ($lines ? "\n\n" . implode("\n", $lines) : ''), app_button('pay'));
+            $lines = array_map(fn($a) => '• ' . e(athlete_full($a)) . ': ' . (athlete_is_paid($a) ? t('paid_until', ['date' => date('d.m.Y', strtotime($a['paid_until']))]) : t('not_paid')) . "\n   " . t('balance') . ': <b>' . money((int)$a['balance']) . '</b>', $list);
+            tg_send($chat, t('pay_text') . ($lines ? "\n\n" . implode("\n", $lines) : ''), app_button('balance'));
             break;
 
         case 'menu_lang':
@@ -139,7 +147,7 @@ function handle_update(array $update): void
 // Menyu tugmasi matnini istalgan tilda taniydi
 function menu_key(string $text): ?string
 {
-    foreach (['menu_card', 'menu_today', 'menu_pay', 'menu_lang', 'menu_bc'] as $k) {
+    foreach (['menu_app', 'menu_card', 'menu_today', 'menu_pay', 'menu_lang', 'menu_bc'] as $k) {
         foreach (array_keys(LANGS) as $l) {
             if (t($k, [], $l) === $text) {
                 return $k;
@@ -196,13 +204,18 @@ function start_payload(array $u, string $payload, int $chat): bool
         tg_send($chat, t('invite_ok', ['role' => t('role_' . $inv['role'])]));
         return true;
     }
-    if (preg_match('~^own_(\d+)_([a-f0-9]{24})$~', $payload, $m) && hash_equals(card_sign((int)$m[1]), $m[2])) {
-        $a = athlete_get((int)$m[1]);
-        if ($a && !$a['own_user_id'] && (int)$a['parent_user_id'] !== (int)$u['id']) {
-            q('UPDATE athletes SET own_user_id = ? WHERE id = ?', [$u['id'], $a['id']]);
-            tg_send($chat, t('own_ok', ['name' => e(athlete_full($a))]));
-            return true;
+    if (preg_match('~^lnk_([a-f0-9]{16})$~', $payload, $m)) {
+        $l = row('SELECT * FROM link_tokens WHERE token = ? AND used_by IS NULL AND created_at > DATE_SUB(NOW(), INTERVAL 30 DAY)', [$m[1]]);
+        $a = $l ? athlete_get((int)$l['athlete_id']) : null;
+        if (!$a || $a['status'] !== 'active') {
+            tg_send($chat, t('invite_bad'));
+            return false;
         }
+        athlete_link_user((int)$a['id'], (int)$u['id'], $l['relation']);
+        q('UPDATE link_tokens SET used_by = ? WHERE token = ?', [$u['id'], $l['token']]);
+        log_action($u, 'Telegram ulandi: ' . athlete_full($a) . ' (' . $l['relation'] . ')');
+        tg_send($chat, t('link_ok', ['name' => e(athlete_full($a)), 'rel' => t('rel_' . $l['relation'])]), app_button('card'));
+        return true;
     }
     return false;
 }
@@ -220,6 +233,8 @@ function handle_callback(array $cb): void
         $u['lang'] = $m[1];
         tg_answer_cb($cb['id'], t('lang_saved'));
         tg_send($chat, t('welcome', ['brand' => e(setting('brand_name')), 'name' => e($cb['from']['first_name'] ?? '')]), main_menu($u));
+        tg_send($chat, t('open_app_hint'), app_button());
+        tg('setChatMenuButton', ['chat_id' => $chat, 'menu_button' => ['type' => 'web_app', 'text' => t('menu_btn'), 'web_app' => ['url' => app_url()]]]);
         return;
     }
 
@@ -263,7 +278,7 @@ function broadcast_send(array $u, array $msg): void
     } else {
         $sid = (int)substr($state, 4);
         $targets = q("SELECT DISTINCT us.tg_id FROM athlete_shifts x JOIN athletes a ON a.id = x.athlete_id AND a.status = 'active'
-                      JOIN users us ON us.id IN (a.parent_user_id, a.own_user_id) AND us.is_blocked = 0 WHERE x.shift_id = ?", [$sid])->fetchAll(PDO::FETCH_COLUMN);
+                      JOIN athlete_users l ON l.athlete_id = a.id JOIN users us ON us.id = l.user_id AND us.is_blocked = 0 WHERE x.shift_id = ?", [$sid])->fetchAll(PDO::FETCH_COLUMN);
     }
     @set_time_limit(0);
     $sent = 0;

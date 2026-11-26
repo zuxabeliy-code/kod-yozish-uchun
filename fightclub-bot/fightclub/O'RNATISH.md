@@ -1,5 +1,11 @@
 # FIGHT CLUB bot: o'rnatish
 
+## Eski versiyani yangilash (v1 → v2)
+1. Hostingda zaxira oling (ilova → Admin → Tizim → "Hozir zaxira olish").
+2. Yangi ZIP ni oching. **`config/`, `uploads/`, `storage/` papkalarini ustiga yozmang**, qolgan fayllarni almashtiring.
+3. `install/` papkasini yuklamang (yoki yuklagandan keyin o'chiring).
+4. Botga yoki ilovaga bir marta kiring: baza avtomatik yangilanadi (oldidan zaxira olinadi).
+
 ## Kerak bo'ladi
 - Hosting: PHP 7.4+ (8.x tavsiya), MySQL yoki MariaDB, **HTTPS** (bepul SSL yetadi)
 - @BotFather'dan bot tokeni
@@ -16,7 +22,7 @@
 3. "O'rnatish" ni bosing. Installer jadvallarni yaratadi, botni ulaydi va o'zini o'chiradi.
 
 ## 3. Cron (tavsiya etiladi)
-cPanel → Cron Jobs → har 5 daqiqada:
+cPanel → Cron Jobs → har 5 daqiqada (aniq buyruq: ilova → Admin → Xabarlar bo'limida):
 ```
 php /yo'l/fc/cron.php
 ```
@@ -28,6 +34,13 @@ Cron qo'yilmasa ham bot har so'rovda avtomatik vazifalarni bajaradi, lekin cron 
 2. Ilova → **Trener → Zal**: smenlar (kun, vaqt, limit), narxlar, karta raqami.
 3. **Admin → Jamoa**: zal egasi va trenerlarga taklif havolasi yuboring.
 4. **Zal → Kunlik reja**: har kun uchun mashg'ulot turi va olib kelinadigan narsalar.
+
+## MCP (Claude orqali boshqarish)
+1. Ilova → Admin → Tizim → MCP: manzilni nusxalang.
+2. claude.ai → Settings → Connectors → **Add custom connector** → manzilni qo'ying.
+3. Endi Claude bilan oddiy so'z bilan gaplashasiz: "qarzdorlarni ko'rsat", "1-smen narxini 270 000 qil", "dushanba 09:00 da hammaga xabar qo'y".
+4. Kodni o'zgartirish: Claude avval zaxira oladi, sintaksisni tekshiradi, bot buzilsa o'zi qaytaradi. `kod_tarixi` va `kod_qaytarish` bilan istalgan o'zgarishni orqaga qaytarasiz.
+5. Manzil sizdan chiqsa: Tizim → "Kalitni almashtirish".
 
 ## Biror narsa buzilsa
 - Ilova → **Admin → Tizim** → "Hammasini tuzatish".

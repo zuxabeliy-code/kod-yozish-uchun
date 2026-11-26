@@ -31,6 +31,9 @@ const ICON = {
   brush: '<path d="M14 4l6 6-9 9H5v-6z"/><path d="M12 6l6 6"/>',
   team: '<circle cx="12" cy="7" r="3"/><circle cx="5" cy="10" r="2.2"/><circle cx="19" cy="10" r="2.2"/><path d="M7 20c.5-3 2.5-5 5-5s4.5 2 5 5M1.5 19c.3-2 1.6-3.5 3.5-3.5M22.5 19c-.3-2-1.6-3.5-3.5-3.5"/>',
   sys: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+  bar: '<path d="M7 3h10l-1 18H8z"/><path d="M7.5 8h9"/>',
+  wallet: '<rect x="3" y="6" width="18" height="14" rx="3"/><path d="M16 13h2M3 10h18M6 6l9-3 1 3"/>',
+  msg: '<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
 };
 const svg = (k) => '<svg viewBox="0 0 24 24">' + ICON[k] + '</svg>';
 const HEX = (c) => '<svg viewBox="0 0 100 100"><polygon points="50,5 91,28 91,72 50,95 9,72 9,28" fill="none" stroke="' + c + '" stroke-width="7"/><text x="50" y="63" text-anchor="middle" font-family="Barlow Condensed,Arial Narrow,sans-serif" font-style="italic" font-weight="800" font-size="40" fill="' + c + '">' + 'FC' + '</text></svg>';
@@ -42,7 +45,8 @@ const av = (photo, name) => '<div class="av">' + (photo ? '<img src="' + esc(pho
 async function api(action, params) {
   let res;
   try {
-    res = await fetch('api.php', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, params || {}, { action, initData: tg ? tg.initData : '' })) });
+    const init = (tg && tg.initData) || '';
+    res = await fetch('api.php', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Tg-Init': init }, body: JSON.stringify(Object.assign({}, params || {}, { action, initData: init })) });
   } catch (e) { throw new Error(T('e_network')); }
   let data;
   try { data = await res.json(); } catch (e) { throw new Error(T('e_server')); }
@@ -100,7 +104,7 @@ function closeSheet(instant) {
 }
 function confirmSheet(text, okLabel, danger) {
   return new Promise((resolve) => {
-    sheet('<h2>' + esc(text) + '</h2><button class="btn ' + (danger ? 'red' : '') + '" id="cfOk">' + esc(okLabel) + '</button><button class="btn ghost" id="cfNo">' + T('cancel') + '</button>');
+    sheet('<p class="confirm-q">' + esc(text) + '</p><button class="btn ' + (danger ? 'red' : '') + '" id="cfOk">' + esc(okLabel) + '</button><button class="btn ghost" id="cfNo">' + T('cancel') + '</button>');
     $('cfOk').onclick = () => { closeSheet(); resolve(true); };
     $('cfNo').onclick = () => { closeSheet(); resolve(false); };
   });
@@ -137,11 +141,12 @@ async function boot() {
     if (S.b.athletes.length && r !== 'admin' && rank[r] < 1) S.mode = 'sport';
     S.aid = (S.b.athletes[0] || {}).id || null;
     const hash = location.hash.replace('#', '');
-    if (['card', 'pay', 'profile', 'home', 'schedule'].includes(hash) && S.b.athletes.length) { S.mode = 'sport'; S.tab = hash; } else S.tab = TABS[S.mode]()[0][0];
+    if (['card', 'balance', 'profile', 'home', 'schedule'].includes(hash) && S.b.athletes.length) { S.mode = 'sport'; S.tab = hash; } else S.tab = TABS[S.mode]()[0][0];
     if (S.mode === 'sport' && !S.b.athletes.length) S.tab = 'home';
     render();
   } catch (e) {
     $('main').innerHTML = '<div class="err-box"><div class="empty"><div class="big">⚠️</div>' + esc(e.message) + '</div><button class="btn" onclick="location.reload()">↻</button></div>';
+    if (!(tg && tg.initData)) $('main').insertAdjacentHTML('beforeend', '<p class="note" style="text-align:center;padding:0 24px">' + 'Botdagi «Ilova» tugmasini yoki «📱 Ilovani ochish» → «Ilovada ochish» tugmasini bosing. · Нажмите кнопку «Ilova» в боте.</p>');
   }
   $('boot').classList.add('hide');
 }
@@ -160,10 +165,10 @@ function applyBrand() {
 
 const TABS = {
   sport: () => S.b.athletes.length
-    ? [['home', 'tab_home', 'home'], ['card', 'tab_card', 'card'], ['schedule', 'tab_schedule', 'cal'], ['pay', 'tab_pay', 'pay'], ['profile', 'tab_profile', 'user']]
+    ? [['home', 'tab_home', 'home'], ['card', 'tab_card', 'card'], ['schedule', 'tab_schedule', 'cal'], ['balance', 'tab_balance', 'wallet'], ['profile', 'tab_profile', 'user']]
     : [['home', 'tab_home', 'home'], ['profile', 'tab_profile', 'user']],
-  coach: () => [['dash', 'tab_dash', 'dash'], ['scan', 'tab_scan', 'scan']].concat(S.b.perms.payments ? [['receipts', 'tab_receipts', 'rcpt']] : []).concat([['athletes', 'tab_athletes', 'ppl'], ['gym', 'tab_gym', 'gym']]),
-  admin: () => [['features', 'tab_features', 'tog'], ['brand', 'tab_brand', 'brush'], ['team', 'tab_team', 'team'], ['system', 'tab_system', 'sys']],
+  coach: () => [['dash', 'tab_dash', 'dash'], ['scan', 'tab_scan', 'scan'], ['receipts', 'tab_receipts', 'rcpt'], ['athletes', 'tab_athletes', 'ppl']].concat(feat('bar') ? [['bar', 'tab_bar', 'bar']] : []),
+  admin: () => [['features', 'tab_features', 'tog'], ['gym', 'tab_gym', 'gym']].concat(feat('scheduled') ? [['sched', 'tab_sched', 'msg']] : []).concat([['team', 'tab_team', 'team'], ['brand', 'tab_brand', 'brush'], ['system', 'tab_system', 'sys']]),
 };
 
 function modesAvailable() {
@@ -207,6 +212,7 @@ async function reboot() { const keep = { mode: S.mode, tab: S.tab, aid: S.aid };
 const curA = () => S.b.athletes.find((a) => a.id === S.aid) || S.b.athletes[0];
 const athleteSeg = () => S.b.athletes.length > 1 ? '<div class="seg">' + S.b.athletes.map((a) => '<button data-act="pick" data-v="' + a.id + '" class="' + (a.id === curA().id ? 'on' : '') + '">' + esc(a.first_name) + '</button>').join('') + '</div>' : '';
 const wdName = (n) => T('wd' + n);
+const localDate = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
 /* ===================== SPORTCHI ===================== */
 const VIEW = {};
@@ -215,7 +221,7 @@ const AFTER = {};
 VIEW.home = async () => {
   if (!S.b.athletes.length) {
     return '<div class="hero"><div class="bigt">' + esc(S.b.brand.name).replace(/(\S+)$/, '<span>$1</span>') + '</div></div>'
-      + '<div class="box hl"><b>' + T('welcome_title') + '</b><p class="note">' + T('welcome_text') + '</p><button class="btn" data-act="anketa">' + T('add_athlete') + '</button></div>'
+      + '<div class="box hl"><b>' + T('welcome_title') + '</b><p class="note">' + T('welcome_text') + '</p><button class="btn" data-act="anketa">' + T('register') + '</button></div>'
       + '<div class="box"><div class="k">' + T('rules') + '</div><p class="note">' + esc(S.b.rules) + '</p></div>';
   }
   const a = curA();
@@ -268,7 +274,7 @@ VIEW.card = async () => {
     + '<div><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? 'acc' : 'badc') + '">' + (a.paid ? T('active') : T('unpaid')) + '</div></div></div></div>'
     + '<p class="sub" style="text-align:center;margin:0">' + T('card_hint') + '</p>'
     + (feat('photo') && !a.photo ? '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">📷 ' + T('add_photo') + '</label>' : '')
-    + (feat('plastic_card') ? '<div class="box"><b>' + T('plastic_title') + '</b><p class="note">' + T('plastic_text', { price: money(S.b.card_price) }) + '</p><button class="btn ghost" data-act="paycard">' + T('order_card') + '</button></div>' : '');
+    + (feat('plastic_card') ? '<div class="box"><b>' + T('plastic_title') + '</b><p class="note">' + T('plastic_text', { price: money(S.b.card_price) }) + '</p><button class="btn ghost" data-act="cardorder">' + T('order_card') + '</button></div>' : '');
 };
 
 VIEW.schedule = async () => {
@@ -286,37 +292,42 @@ VIEW.schedule = async () => {
   return html;
 };
 
-VIEW.pay = async () => {
+const TX_ICON = { topup: '⬆️', cash: '💵', vznos: '🥊', bar: '🥤', card: '🪪', refund: '↩️', adjust: '✏️' };
+const txRow = (x) => '<div class="li"><div class="av" style="font-size:18px">' + (TX_ICON[x.type] || '•') + '</div><div class="t"><b>' + T('tx_' + x.type) + (x.note ? ' · ' + esc(x.note) : '') + '</b><span>' + esc(String(x.created_at).slice(0, 16)) + ' · ' + T('balance') + ': ' + money(x.balance_after) + '</span></div><b class="' + (x.amount > 0 ? 'okc' : '') + '" style="white-space:nowrap">' + (x.amount > 0 ? '+' : '') + money(x.amount) + '</b></div>';
+
+VIEW.balance = async () => {
   const a = curA();
-  const d = await api('pay_info');
-  S.data.payN = S.data.payN || a.shifts_count || 1;
+  const d = await api('pay_info', { athlete_id: a.id });
   const left = a.days_left;
-  let html = athleteSeg() + '<h2>' + T('subscription') + '</h2>'
-    + '<div class="box ' + (a.paid ? 'hl' : '') + '"><div class="row"><div class="f1"><div class="k">' + T('status') + '</div><div class="v ' + (a.paid ? 'acc' : 'badc') + '">' + (a.paid ? T('paid_left', { n: left, date: fmtD(a.paid_until) }) : T('unpaid')) + '</div></div><span class="pill p-acc">' + a.shifts_count + ' ' + T('shift_short') + '</span></div>'
-    + (a.paid ? '<div class="meter" style="margin-top:12px"><span style="width:' + Math.max(4, Math.min(100, left / 30 * 100)) + '%"></span></div>' : '') + '</div>';
-  if (!d.card_number) {
-    html += '<div class="box"><p class="note">' + T('no_card_number') + '</p></div>';
-  } else {
-    const kind = S.data.payKind || 'subscription';
-    const amount = kind === 'card' ? S.b.card_price : S.b.prices[S.data.payN];
-    html += '<div class="box form"><b>' + (kind === 'card' ? T('plastic_title') : T('pay_next')) + '</b>'
-      + (kind === 'card' ? '' : '<div class="seg">' + [1, 2, 3].map((n) => '<button data-act="payn" data-v="' + n + '" class="' + (S.data.payN === n ? 'on' : '') + '">' + n + ' ' + T('shift_short') + ' · ' + money(S.b.prices[n]) + '</button>').join('') + '</div>')
-      + '<div><div class="k">' + T('amount') + '</div><div class="v" style="font-size:26px">' + money(amount) + '</div></div>'
-      + '<div class="k">' + T('transfer_to') + '</div><div class="copy"><span>' + esc(d.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.card_number) + '">' + T('copy') + '</button></div>'
-      + (d.card_holder ? '<div class="sub" style="margin:0">' + T('receiver') + ': ' + esc(d.card_holder) + '</div>' : '')
-      + '<label class="upload" id="rcptBox"><input type="file" accept="image/*,application/pdf" data-change="receipt">📎 ' + T('upload_receipt') + '</label>'
-      + '<button class="btn" data-act="paysend" id="paySend" disabled>' + T('send_receipt') + '</button>'
-      + (kind === 'card' ? '<button class="btn ghost" data-act="paykind" data-v="subscription">' + T('back') + '</button>' : '') + '</div>';
+  const enough = d.balance >= d.price;
+  let html = athleteSeg() + '<h2>' + T('balance') + '</h2>'
+    + '<div class="box hl"><div class="k">' + T('balance_now') + '</div><div class="v" style="font:800 italic 44px/1.05 var(--display);color:var(--acc);margin-top:6px">' + money(d.balance) + '</div>'
+    + '<div class="row" style="margin-top:12px"><div class="f1"><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? '' : 'badc') + '" style="font-size:15px">' + (a.paid ? T('paid_left', { n: left, date: fmtD(a.paid_until) }) : T('unpaid')) + '</div></div>'
+    + '<div style="text-align:right"><div class="k">' + T('vznos') + '</div><div class="v" style="font-size:15px">' + money(d.price) + '</div></div></div>'
+    + (a.paid ? '<div class="meter" style="margin-top:10px"><span style="width:' + Math.max(4, Math.min(100, left / 30 * 100)) + '%"></span></div>' : '')
+    + '<p class="note" style="margin:10px 0 0">' + (feat('auto_vznos') ? (enough ? T('auto_ok') : T('auto_need', { need: money(d.price - d.balance) })) : '') + '</p></div>';
+  if (d.rejected.length) html += d.rejected.map((r) => '<div class="box" style="border-color:rgba(255,77,94,.4)"><b class="badc">' + T('st_rejected') + ' · ' + money(r.amount) + '</b><p class="note" style="margin:4px 0 0">' + esc(r.reason || '') + '</p></div>').join('');
+  if (d.pending.length) html += '<div class="box"><div class="k">' + T('st_pending') + '</div><div class="list">' + d.pending.map((p) => '<div class="li"><div class="t"><b>' + money(p.amount) + '</b><span>' + esc(p.created_at.slice(0, 16)) + '</span></div><span class="pill p-warn">⏳</span></div>').join('') + '</div></div>';
+  if (!d.card_number) html += '<div class="box"><p class="note">' + T('no_card_number') + '</p></div>';
+  else html += '<div class="box form"><b>' + T('topup_title') + '</b>'
+    + '<div class="field"><label for="tpa">' + T('amount') + '</label><input id="tpa" type="number" inputmode="numeric" min="1000" step="1000" placeholder="' + d.price + '" value="' + (S.data.tpa || '') + '"></div>'
+    + '<div class="chips">' + [d.price, 100000, 200000, 500000].filter((v, i, ar) => v > 0 && ar.indexOf(v) === i).map((v) => '<button class="chip" data-act="tpa" data-v="' + v + '">' + money(v) + '</button>').join('') + '</div>'
+    + '<div class="k">' + T('transfer_to') + '</div><div class="copy"><span>' + esc(d.card_number.replace(/(\d{4})(?=\d)/g, '$1 ')) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.card_number) + '">' + T('copy') + '</button></div>'
+    + (d.card_holder ? '<div class="sub" style="margin:0">' + T('receiver') + ': ' + esc(d.card_holder) + '</div>' : '')
+    + '<label class="upload" id="rcptBox"><input type="file" accept="image/*,application/pdf" data-change="receipt">📎 ' + T('upload_receipt') + '</label>'
+    + '<button class="btn" data-act="paysend" id="paySend" disabled>' + T('send_receipt') + '</button></div>';
+  if (feat('bar') && d.products.length) {
+    html += '<div class="box"><div class="grp">🥤 ' + T('bar') + '</div><div class="sub" style="margin:2px 0 8px">' + T('bar_hint') + '</div><div class="list">'
+      + d.products.map((p) => '<div class="li"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : '') + '</span></div><button class="btn sm" data-act="barbuy" data-v="' + p.id + '" data-n="' + esc(p.name) + '" data-p="' + p.price + '"' + (p.stock === 0 ? ' disabled' : '') + '>' + T('buy') + '</button></div>').join('') + '</div>'
+      + (d.bar_pending.length ? '<div class="k" style="margin-top:10px">' + T('bar_waiting') + '</div><div class="list">' + d.bar_pending.map((o) => '<div class="li"><div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + money(o.amount) + '</span></div><span class="pill p-warn">' + T('st_pending') + '</span></div>').join('') + '</div>' : '') + '</div>';
   }
-  if (feat('plastic_card') && (S.data.payKind || 'subscription') !== 'card' && d.card_number) html += '<button class="btn ghost" data-act="paykind" data-v="card">' + T('order_card') + ' · ' + money(S.b.card_price) + '</button>';
-  const st = { pending: ['p-warn', T('st_pending')], approved: ['p-ok', T('st_approved')], rejected: ['p-bad', T('st_rejected')] };
-  const hist = d.history.filter((p) => p.athlete_id == a.id);
-  html += '<div class="box"><div class="k">' + T('history') + '</div><div class="list">' + (hist.length ? hist.map((p) => '<div class="li"><div class="t"><b>' + (p.kind === 'card' ? T('plastic_title') : T('subscription')) + ' · ' + money(p.amount) + '</b><span>' + fmtD(p.created_at.slice(0, 10)) + (p.reason ? ' · ' + esc(p.reason) : '') + '</span></div><span class="pill ' + st[p.status][0] + '">' + st[p.status][1] + '</span></div>').join('') : '<div class="empty" style="padding:12px">' + T('no_payments') + '</div>') + '</div></div>';
+  html += '<div class="box"><div class="k">' + T('history') + '</div><div class="list">' + (d.history.length ? d.history.map(txRow).join('') : '<div class="empty" style="padding:12px">' + T('no_payments') + '</div>') + '</div></div>';
   return html;
 };
+AFTER.balance = () => { const i = $('tpa'); if (i) i.oninput = () => { S.data.tpa = i.value; }; };
 
 VIEW.profile = async () => {
-  if (!S.b.athletes.length) return '<h2>' + T('tab_profile') + '</h2><button class="btn" data-act="anketa">' + T('add_athlete') + '</button>' + langBox();
+  if (!S.b.athletes.length) return '<h2>' + T('tab_profile') + '</h2><button class="btn" data-act="anketa">' + T('register') + '</button>' + langBox();
   const a = curA();
   const docs = { metrika: T('doc_metrika'), passport: T('doc_passport'), idcard: T('doc_idcard') };
   const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + a.doc_number], [T('f_phone'), a.phone || '—']];
@@ -325,25 +336,29 @@ VIEW.profile = async () => {
   if (feat('level') && a.level) rows.push([T('f_level'), T('lvl_' + a.level)]);
   if (feat('health') && a.health) rows.push([T('f_health'), a.health]);
   rows.push([T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']);
+  if (a.relation) rows.push([T('you_are'), T('rel_' + a.relation)]);
   return athleteSeg() + '<h2>' + esc(a.last_name + ' ' + a.first_name) + '</h2>'
     + '<div class="box list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div>'
-    + '<div class="grid2"><button class="btn ghost" data-act="anketa" data-v="' + a.id + '">' + T('edit') + '</button><button class="btn ghost" data-act="anketa">+ ' + T('add_child') + '</button></div>'
+    + '<button class="btn ghost" data-act="anketa" data-v="' + a.id + '">' + T('edit') + '</button>'
     + (feat('photo') ? '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">📷 ' + (a.photo ? T('change_photo') : T('add_photo')) + '</label>' : '')
-    + (a.age >= 14 && !a.own_linked ? '<div class="box"><b>' + T('own_title') + '</b><p class="note">' + T('own_text') + '</p><button class="btn ghost" data-act="ownlink" data-v="' + a.id + '">' + T('own_btn') + '</button></div>' : '')
     + langBox() + '<div class="box"><div class="k">' + T('rules') + '</div><p class="note">' + esc(S.b.rules) + '</p></div>';
 };
 const langBox = () => '<div class="box"><div class="k">' + T('language') + '</div><div class="seg" style="margin-top:8px">' + [['uz', "O'zbekcha"], ['uzc', 'Ўзбекча'], ['ru', 'Русский']].map(([k, l]) => '<button data-act="lang" data-v="' + k + '" class="' + (S.b.me.lang === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div>';
 
-/* Anketa */
-function anketa(id) {
-  const a = id ? S.b.athletes.find((x) => x.id === id) : {};
+/* Anketa: o'zi ro'yxatdan o'tadi (staff=false) yoki trener/admin qo'shadi (staff=true) */
+function anketa(id, staff, preset) {
+  const a = id ? (preset || S.b.athletes.find((x) => x.id === id)) : {};
   const sel = new Set((a.shifts || []).map((s) => s.id));
-  const f = (name, label, type, val, extra) => '<div class="field"><label for="f_' + name + '">' + label + '</label><input id="f_' + name + '" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val || '') + '" ' + (extra || '') + '></div>';
-  const sh = sheet('<h2>' + (id ? T('edit') : T('add_athlete')) + '</h2><form class="form" id="anketaForm" novalidate>'
+  let rel = staff ? 'parent' : 'parent';
+  const f = (name, label, type, val, extra) => '<div class="field"><label for="f_' + name + '">' + label + '</label><input id="f_' + name + '" name="' + name + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" ' + (extra || '') + '></div>';
+  const rels = staff ? [['parent', T('rel_parent')], ['parent2', T('rel_parent2')], ['self', T('rel_self')]] : [['parent', T('who_parent')], ['self', T('who_self')]];
+  const sh = sheet('<h2>' + (id ? T('edit') : (staff ? T('add_athlete') : T('register'))) + '</h2><form class="form" id="anketaForm" novalidate>'
+    + (!id ? '<div class="field"><label>' + (staff ? T('who_link') : T('who_for')) + '</label><div class="seg" id="relSeg">' + rels.map(([k, l], i) => '<button type="button" data-rel="' + k + '" class="' + (i === 0 ? 'on' : '') + '">' + l + '</button>').join('') + '</div>'
+      + '<div class="sub" style="margin:4px 0 0" id="relHint">' + (staff ? T('who_link_hint') : T('who_parent_hint')) + '</div></div>' : '')
     + f('last_name', T('f_last') + ' *', 'text', a.last_name, 'autocomplete="family-name" required')
     + f('first_name', T('f_first') + ' *', 'text', a.first_name, 'autocomplete="given-name" required')
     + f('middle_name', T('f_middle'), 'text', a.middle_name)
-    + f('birth_date', T('f_birth') + ' *', 'date', a.birth_date, 'required max="' + new Date().toISOString().slice(0, 10) + '"')
+    + f('birth_date', T('f_birth') + ' *', 'date', a.birth_date, 'required max="' + localDate() + '"')
     + '<div class="field"><label for="f_doc_type">' + T('f_doc') + ' *</label><select id="f_doc_type" name="doc_type">' + [['metrika', T('doc_metrika')], ['passport', T('doc_passport')], ['idcard', T('doc_idcard')]].map(([k, l]) => '<option value="' + k + '"' + (a.doc_type === k ? ' selected' : '') + '>' + l + '</option>').join('') + '</select></div>'
     + f('doc_number', T('f_doc_num') + ' *', 'text', a.doc_number, 'placeholder="I-AN 1234567 / AA1234567" autocapitalize="characters"')
     + f('phone', T('f_phone'), 'tel', a.phone, 'placeholder="+998 90 123 45 67"')
@@ -357,9 +372,13 @@ function anketa(id) {
     + '<div class="field"><label>' + T('f_shifts') + ' *</label><div class="chips" id="shiftChips">' + S.b.shifts.map((s) => { const full = s.taken >= s.capacity && !sel.has(s.id); return '<button type="button" class="chip ' + (sel.has(s.id) ? 'on' : '') + '" data-sid="' + s.id + '"' + (full ? ' disabled style="opacity:.4"' : '') + '>' + esc(s.name) + ' · ' + s.start + (full ? ' · ' + T('full') : '') + '</button>'; }).join('') + '</div>'
     + '<div class="sub" style="margin:4px 0 0">' + T('shifts_hint') + '</div></div>'
     + (feat('photo') && !id ? '<label class="upload" id="phBox"><input type="file" accept="image/*" id="phIn">📷 ' + T('add_photo') + '</label>' : '')
-    + (!id ? '<label class="check"><input type="checkbox" id="consent"> <span>' + T('consent') + '</span></label>' : '')
+    + (!id ? '<label class="check"><input type="checkbox" id="consent"> <span>' + (staff ? T('consent_staff') : T('consent')) + '</span></label>' : '')
     + '<button class="btn" type="submit" id="anketaSave">' + T('save') + '</button></form>');
   let level = a.level || null, photo = null;
+  sh.querySelectorAll('#relSeg button').forEach((b) => b.onclick = () => {
+    rel = b.dataset.rel; sh.querySelectorAll('#relSeg button').forEach((x) => x.classList.toggle('on', x === b)); haptic();
+    if (!staff) $('relHint').textContent = rel === 'self' ? T('who_self_hint') : T('who_parent_hint');
+  });
   sh.querySelectorAll('#shiftChips .chip').forEach((c) => c.onclick = () => {
     const id2 = +c.dataset.sid;
     if (sel.has(id2)) sel.delete(id2); else { if (sel.size >= 3) return toast(T('max3'), true); sel.add(id2); }
@@ -371,36 +390,25 @@ function anketa(id) {
   sh.querySelector('#anketaForm').onsubmit = async (ev) => {
     ev.preventDefault();
     const fd = Object.fromEntries(new FormData(ev.target).entries());
-    Object.assign(fd, { id: id || 0, level, shifts: Array.from(sel), consent: !id ? $('consent').checked : true });
+    Object.assign(fd, { id: id || 0, level, shifts: Array.from(sel), relation: rel, staff: !!staff, consent: !id ? $('consent').checked : true });
     const btn = $('anketaSave'); btn.disabled = true;
     try {
       const r = await api('athlete_save', fd);
       if (photo) await api('photo', { athlete_id: r.athlete.id, data: photo.data });
       closeSheet(); hapticN('success');
-      if (!id) { confetti(); toast(T('athlete_added', { code: esc(r.athlete.code) })); }
-      else toast(T('saved'));
+      if (staff) {
+        if (r.link) setTimeout(() => shareLink(r.link, T('link_share', { name: r.athlete.last_name + ' ' + r.athlete.first_name, rel: T('rel_' + r.relation) })), 350);
+        else toast(T('saved'));
+        refresh();
+        return;
+      }
+      if (!id) { confetti(); toast(T('athlete_added', { code: esc(r.athlete.code) })); } else toast(T('saved'));
       S.aid = r.athlete.id;
       if (!id && S.mode === 'sport') S.tab = 'card';
       await reboot();
     } catch (e) { toast(esc(e.message), true); btn.disabled = false; }
   };
 }
-
-/* ===================== TRENER ===================== */
-VIEW.dash = async () => {
-  const d = await api('dash');
-  S.data.pending = d.pending;
-  const max = Math.max(1, ...d.chart.map((x) => x.n));
-  return '<h2>' + T('today') + ' · ' + wdName(S.b.weekday) + '</h2>'
-    + '<div class="grid2"><div class="stat"><div class="k">' + T('came') + '</div><div class="n acc">' + d.came + '<span style="font-size:18px;color:var(--mute)">/' + d.expected + '</span></div></div>'
-    + '<div class="stat"><div class="k">' + T('athletes_active') + '</div><div class="n">' + d.active + '</div></div>'
-    + (S.b.perms.payments ? '<div class="stat" data-act="tab" data-v="receipts" style="cursor:pointer"><div class="k">' + T('receipts_wait') + '</div><div class="n ' + (d.pending ? 'warnc' : '') + '">' + d.pending + '</div></div>' : '')
-    + (d.debtors !== null ? '<div class="stat" data-act="debtors" style="cursor:pointer"><div class="k">' + T('debtors') + '</div><div class="n ' + (d.debtors ? 'badc' : '') + '">' + d.debtors + '</div></div>' : '') + '</div>'
-    + (d.revenue !== undefined ? '<div class="box"><div class="k">' + T('revenue_month') + '</div><div class="v" style="font-size:26px">' + money(d.revenue) + '</div></div>' : '')
-    + (feat('stats') ? '<div class="box"><div class="k">' + T('attendance_7') + '</div><div class="bars">' + d.chart.map((x, i) => '<div class="' + (i === 6 ? 'hi' : '') + '" style="height:' + Math.max(4, x.n / max * 100) + '%;animation-delay:' + i * 40 + 'ms"><em>' + (x.n || '') + '</em><span>' + wdName(x.wd).slice(0, 2) + '</span></div>').join('') + '</div></div>' : '')
-    + (d.churn.length ? '<div class="box"><div class="k">' + T('churn_title') + '</div><div class="list">' + d.churn.map((c) => '<div class="li tap" data-act="athlete" data-v="' + c.id + '">' + av(null, c.name) + '<div class="t"><b>' + esc(c.name) + '</b><span>' + (c.last ? T('last_visit', { date: fmtD(c.last) }) : T('never_came')) + '</span></div><span class="pill p-warn">' + T('risk') + '</span></div>').join('') + '</div></div>' : '')
-    + '<button class="btn" data-act="tab" data-v="scan">' + T('open_scanner') + '</button>';
-};
 
 VIEW.scan = async () => {
   const r = await api('roster');
@@ -427,26 +435,42 @@ function showScanned(a) {
   hapticN(a.paid ? 'success' : 'warning');
 }
 
+VIEW.dash = async () => {
+  const d = await api('dash');
+  S.data.pending = d.pending;
+  const max = Math.max(1, ...d.chart.map((x) => x.n));
+  return '<h2>' + T('today') + ' · ' + wdName(S.b.weekday) + '</h2>'
+    + '<div class="grid2"><div class="stat"><div class="k">' + T('came') + '</div><div class="n acc">' + d.came + '<span style="font-size:18px;color:var(--mute)">/' + d.expected + '</span></div></div>'
+    + '<div class="stat"><div class="k">' + T('athletes_active') + '</div><div class="n">' + d.active + '</div></div>'
+    + '<div class="stat" data-act="tab" data-v="receipts" style="cursor:pointer"><div class="k">' + T('receipts_wait') + '</div><div class="n ' + (d.pending ? 'warnc' : '') + '">' + d.pending + '</div></div>'
+    + (d.debtors !== null ? '<div class="stat" data-act="debtors" style="cursor:pointer"><div class="k">' + T('debtors') + '</div><div class="n ' + (d.debtors ? 'badc' : '') + '">' + d.debtors + '</div></div>' : '') + '</div>'
+    + (d.revenue !== undefined ? '<div class="box"><div class="k">' + T('revenue_month') + '</div><div class="v" style="font-size:26px">' + money(d.revenue) + '</div></div>' : '')
+    + '<div class="grid2"><button class="btn" data-act="tab" data-v="scan">' + T('open_scanner') + '</button><button class="btn ghost" data-act="addathlete">+ ' + T('add_athlete') + '</button></div>'
+    + '<div class="grid2">' + (feat('day_plan') ? '<button class="btn ghost" data-act="plans">🥊 ' + T('day_plan_short') + '</button>' : '') + (feat('broadcast') ? '<button class="btn ghost" data-act="bcast">📢 ' + T('broadcast') + '</button>' : '') + '</div>'
+    + (feat('stats') ? '<div class="box"><div class="k">' + T('attendance_7') + '</div><div class="bars">' + d.chart.map((x, i) => '<div class="' + (i === 6 ? 'hi' : '') + '" style="height:' + Math.max(4, x.n / max * 100) + '%;animation-delay:' + i * 40 + 'ms"><em>' + (x.n || '') + '</em><span>' + wdName(x.wd).slice(0, 2) + '</span></div>').join('') + '</div></div>' : '')
+    + (d.churn.length ? '<div class="box"><div class="k">' + T('churn_title') + '</div><div class="list">' + d.churn.map((c) => '<div class="li tap" data-act="athlete" data-v="' + c.id + '">' + av(null, c.name) + '<div class="t"><b>' + esc(c.name) + '</b><span>' + (c.last ? T('last_visit', { date: fmtD(c.last) }) : T('never_came')) + '</span></div><span class="pill p-warn">' + T('risk') + '</span></div>').join('') + '</div></div>' : '');
+};
+
 VIEW.receipts = async () => {
   const st = S.data.rst || 'pending';
   const d = await api('payments', { status: st });
   if (st === 'pending') S.data.pending = d.list.length;
-  return '<h2>' + T('tab_receipts') + '</h2><div class="seg">' + ['pending', 'approved', 'rejected'].map((k) => '<button data-act="rst" data-v="' + k + '" class="' + (st === k ? 'on' : '') + '">' + T('st_' + k) + '</button>').join('') + '</div>'
+  return '<h2>' + T('tab_receipts') + '</h2><div class="sub">' + T('receipts_hint') + '</div><div class="seg">' + ['pending', 'approved', 'rejected'].map((k) => '<button data-act="rst" data-v="' + k + '" class="' + (st === k ? 'on' : '') + '">' + T('st_' + k) + '</button>').join('') + '</div>'
     + (d.list.length ? d.list.map((p) => '<div class="box"><div class="row" style="align-items:flex-start">'
       + (p.pdf ? '<a class="av" href="' + esc(p.file) + '" target="_blank" rel="noopener" style="text-decoration:none">PDF</a>' : '<img src="' + esc(p.file) + '" data-act="viewimg" data-v="' + esc(p.file) + '" alt="" style="width:64px;height:80px;object-fit:cover;border-radius:10px;cursor:zoom-in;flex:none">')
-      + '<div class="f1"><b>' + esc(p.name) + '</b><div class="sub" style="margin:2px 0 0">' + esc(p.code) + ' · ' + (p.kind === 'card' ? T('plastic_title') : p.shifts + ' ' + T('shift_short')) + '</div><div class="v">' + money(p.amount) + '</div><div class="sub" style="margin:2px 0 0">' + esc(p.created_at.slice(0, 16)) + (p.reason ? ' · ' + esc(p.reason) : '') + '</div></div></div>'
-      + (p.status === 'pending' ? '<div class="grid2" style="margin-top:12px"><button class="btn sm red" data-act="reject" data-v="' + p.id + '">' + T('reject') + '</button><button class="btn sm" data-act="approve" data-v="' + p.id + '">' + T('approve') + '</button></div>' : '') + '</div>').join('')
+      + '<div class="f1"><b>' + esc(p.name) + '</b><div class="sub" style="margin:2px 0 0">' + esc(p.code) + ' · ' + T('topup') + '</div><div class="v">' + money(p.amount) + '</div><div class="sub" style="margin:2px 0 0">' + esc(p.created_at.slice(0, 16)) + (p.reason ? ' · ' + esc(p.reason) : '') + '</div></div></div>'
+      + (p.status === 'pending' ? '<div class="grid2" style="margin-top:12px"><button class="btn sm red" data-act="reject" data-v="' + p.id + '">' + T('reject') + '</button><button class="btn sm" data-act="approve" data-v="' + p.id + '" data-a="' + p.amount + '" data-n="' + esc(p.name) + '">' + T('approve') + '</button></div>' : '') + '</div>').join('')
       : '<div class="box empty"><div class="big">🧾</div>' + T('no_receipts') + '</div>');
 };
 
 VIEW.athletes = async () => {
   const f = S.data.af || '', q = S.data.aq || '';
   const d = await api('athletes', { filter: f, q });
-  return '<h2>' + T('tab_athletes') + '</h2><div class="field"><input id="aq" type="search" placeholder="' + T('search_ph') + '" value="' + esc(q) + '"></div>'
+  return '<h2>' + T('tab_athletes') + '</h2><div class="row"><div class="field f1"><input id="aq" type="search" placeholder="' + T('search_ph') + '" value="' + esc(q) + '"></div><button class="btn sm" data-act="addathlete" style="padding:13px 15px">+ ' + T('add') + '</button></div>'
     + '<div class="seg"><button data-act="af" data-v="" class="' + (!f ? 'on' : '') + '">' + T('all') + '</button>' + S.b.shifts.map((s) => '<button data-act="af" data-v="s' + s.id + '" class="' + (f === 's' + s.id ? 'on' : '') + '">' + esc(s.name) + '</button>').join('') + (feat('debtors') ? '<button data-act="af" data-v="debt" class="' + (f === 'debt' ? 'on' : '') + '">' + T('debtors') + '</button>' : '') + '</div>'
     + '<div class="sub" style="margin:0">' + T('total_n', { n: d.list.length }) + '</div>'
-    + '<div class="box list">' + (d.list.length ? d.list.map((a) => '<div class="li tap" data-act="athlete" data-v="' + a.id + '">' + av(a.photo, a.name) + '<div class="t"><b>' + esc(a.name) + '</b><span>' + esc(a.code) + ' · ' + a.shifts_count + ' ' + T('shift_short') + '</span></div><span class="pill ' + (a.paid ? 'p-ok' : 'p-bad') + '">' + (a.paid ? fmtD(a.paid_until).slice(0, 5) : T('unpaid')) + '</span></div>').join('') : '<div class="empty">—</div>') + '</div>'
-    + (S.b.perms.payments && feat('export') ? '<button class="btn ghost" data-act="export">' + T('export_btn') + '</button>' : '');
+    + '<div class="box list">' + (d.list.length ? d.list.map((a) => '<div class="li tap" data-act="athlete" data-v="' + a.id + '">' + av(a.photo, a.name) + '<div class="t"><b>' + esc(a.name) + '</b><span>' + esc(a.code) + ' · ' + T('balance') + ': ' + money(a.balance) + '</span></div><span class="pill ' + (a.paid ? 'p-ok' : 'p-bad') + '">' + (a.paid ? fmtD(a.paid_until).slice(0, 5) : T('unpaid')) + '</span></div>').join('') : '<div class="empty">—</div>') + '</div>'
+    + (feat('export') ? '<button class="btn ghost" data-act="export">' + T('export_btn') + '</button>' : '');
 };
 AFTER.athletes = () => {
   const i = $('aq'); let t = 0;
@@ -456,38 +480,146 @@ AFTER.athletes = () => {
 async function athleteSheet(id) {
   let a;
   try { a = (await api('athlete', { id })).athlete; } catch (e) { return toast(esc(e.message), true); }
+  S.data.sheetA = a;
   const docs = { metrika: T('doc_metrika'), passport: T('doc_passport'), idcard: T('doc_idcard') };
-  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + (a.doc_number || '')], [T('f_phone'), a.phone || '—'], [T('f_parent'), (a.parent_name || '—') + ' ' + (a.parent_phone || '')], [T('account'), a.account || '—'], [T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']];
+  const rows = [[T('f_birth'), fmtD(a.birth_date) + ' · ' + T('age_n', { n: a.age })], [T('f_doc'), (docs[a.doc_type] || '') + ' ' + (a.doc_number || '')], [T('f_phone'), a.phone || '—'], [T('f_parent'), (a.parent_name || '—') + ' ' + (a.parent_phone || '')], [T('shifts'), a.shifts.map((s) => s.name + ' ' + s.start).join(', ') || '—']];
   if (a.height || a.weight) rows.push([T('f_body'), (a.height || '—') + ' ' + T('cm') + ' · ' + (a.weight || '—') + ' ' + T('kg')]);
   if (a.health) rows.push([T('f_health'), a.health]);
   if (a.level) rows.push([T('f_level'), T('lvl_' + a.level)]);
-  sheet('<div class="row" style="gap:14px"><div class="av" style="width:70px;height:88px;border-radius:14px">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div><div class="f1"><div style="font:800 italic 26px/1.05 var(--display);text-transform:uppercase">' + esc(a.last_name + ' ' + a.first_name) + '</div><div class="mute">' + esc(a.middle_name || '') + '</div><div class="row" style="margin-top:6px"><span class="pill p-acc">' + esc(a.code) + '</span><span class="pill ' + (a.paid ? 'p-ok' : 'p-bad') + '">' + (a.paid ? fmtD(a.paid_until) : T('unpaid')) + '</span></div></div></div>'
-    + '<div class="box list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div>'
+  const st = a.stats;
+  const linkedRel = new Set(a.linked.map((l) => l.relation));
+  sheet('<div class="row" style="gap:14px"><div class="av" style="width:70px;height:88px;border-radius:14px">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div><div class="f1"><div style="font:800 italic 26px/1.05 var(--display);text-transform:uppercase">' + esc(a.last_name + ' ' + a.first_name) + '</div><div class="mute">' + esc(a.middle_name || '') + '</div><div class="row" style="margin-top:6px;flex-wrap:wrap"><span class="pill p-acc">' + esc(a.code) + '</span><span class="pill ' + (a.paid ? 'p-ok' : 'p-bad') + '">' + (a.paid ? fmtD(a.paid_until) : T('unpaid')) + '</span></div></div></div>'
     + '<button class="btn" data-act="keldi" data-v="' + a.id + '">✓ ' + T('came_btn') + '</button>'
+    + '<div class="box hl"><div class="row"><div class="f1"><div class="k">' + T('balance') + '</div><div class="v" style="font-size:26px">' + money(a.balance) + '</div></div><div style="text-align:right"><div class="k">' + T('vznos') + '</div><div class="v" style="font-size:15px">' + money(a.price) + '</div></div></div>'
+    + '<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="cash" data-v="' + a.id + '">+ ' + T('add_money') + '</button>' + (feat('bar') ? '<button class="btn sm ghost" data-act="barsellfor" data-v="' + a.id + '">🥤 ' + T('bar_sell') + '</button>' : '') + '</div>'
+    + (role() === 'admin' ? '<button class="btn sm ghost" style="margin-top:8px;width:100%" data-act="adjust" data-v="' + a.id + '">✏️ ' + T('adjust') + '</button>' : '') + '</div>'
+    + '<div class="box"><div class="grp">📊 ' + T('analysis') + '</div><div class="grid3" style="margin-top:8px"><div class="stat"><div class="k">' + T('rate30') + '</div><div class="v ' + (st.rate30 !== null && st.rate30 < 50 ? 'badc' : 'acc') + '">' + (st.rate30 === null ? '—' : st.rate30 + '%') + '</div></div><div class="stat"><div class="k">' + T('came30') + '</div><div class="v">' + st.came30 + '</div></div><div class="stat"><div class="k">' + T('total_visits') + '</div><div class="v">' + st.total + '</div></div></div>'
+    + '<div class="list" style="margin-top:6px"><div class="li"><div class="t"><span>' + T('last_visit_l') + '</span><b>' + (st.last ? fmtD(st.last) : T('never_came')) + '</b></div></div><div class="li"><div class="t"><span>' + T('member_since') + '</span><b>' + fmtD(st.since) + '</b></div></div><div class="li"><div class="t"><span>' + T('paid_total') + '</span><b>' + money(st.paid_total) + '</b></div></div>' + (feat('bar') ? '<div class="li"><div class="t"><span>' + T('spent_bar') + '</span><b>' + money(st.spent_bar) + '</b></div></div>' : '') + '<div class="li"><div class="t"><span>' + T('streak_short') + '</span><b>' + a.streak + ' 🔥</b></div></div></div></div>'
+    + '<div class="box"><div class="grp">📱 ' + T('telegram_links') + '</div>' + (a.linked.length ? '<div class="list">' + a.linked.map((l) => '<div class="li"><div class="t"><b>' + esc(l.name) + '</b><span>' + T('rel_' + l.relation) + (l.blocked ? ' · ' + T('blocked') : '') + '</span></div>' + (role() === 'admin' ? '<button class="btn sm ghost" data-act="unlink" data-v="' + a.id + '" data-r="' + l.relation + '">✕</button>' : '') + '</div>').join('') + '</div>' : '<p class="note">' + T('no_links') + '</p>')
+    + '<div class="sub" style="margin:8px 0">' + T('link_hint') + '</div><div class="chips">' + ['parent', 'parent2', 'self'].map((r) => '<button class="chip' + (linkedRel.has(r) ? ' on' : '') + '" data-act="mklink" data-v="' + a.id + '" data-r="' + r + '">🔗 ' + T('rel_' + r) + '</button>').join('') + '</div></div>'
+    + '<div class="box list">' + rows.map((r) => '<div class="li"><div class="t"><span>' + esc(r[0]) + '</span><b style="white-space:normal">' + esc(r[1]) + '</b></div></div>').join('') + '</div>'
+    + '<button class="btn ghost" data-act="editathlete" data-v="' + a.id + '">' + T('edit') + '</button>'
     + '<div class="box"><div class="k">' + T('visits') + '</div><div class="list">' + (a.visits.length ? a.visits.map((v) => '<div class="li"><div class="t"><b>' + fmtD(v.day) + '</b></div><span class="pill p-ok">' + v.in + (v.out ? '–' + v.out : '') + '</span></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_visits') + '</div>') + '</div></div>'
-    + (a.payments.length ? '<div class="box"><div class="k">' + T('history') + '</div><div class="list">' + a.payments.map((p) => '<div class="li"><div class="t"><b>' + money(p.amount) + '</b><span>' + esc(p.created_at.slice(0, 10)) + '</span></div><span class="pill ' + (p.status === 'approved' ? 'p-ok' : p.status === 'pending' ? 'p-warn' : 'p-bad') + '">' + T('st_' + p.status) + '</span></div>').join('') + '</div></div>' : '')
-    + '<div class="grid2">' + (feat('plastic_card') ? '<button class="btn ghost sm" data-act="printcard" data-v="' + a.id + '">🖨 ' + T('print_card') + '</button>' : '') + '<button class="btn ghost sm" data-act="reissue" data-v="' + a.id + '">↻ ' + T('reissue_qr') + '</button></div>'
-    + (atLeast('owner') ? '<button class="btn red sm" data-act="archive" data-v="' + a.id + '">' + T('archive') + '</button>' : ''));
+    + (a.tx.length ? '<div class="box"><div class="k">' + T('history') + '</div><div class="list">' + a.tx.map(txRow).join('') + '</div></div>' : '')
+    + '<div class="grid2">' + (role() === 'admin' && feat('plastic_card') ? '<button class="btn ghost sm" data-act="printcard" data-v="' + a.id + '">🖨 ' + T('print_card') + '</button>' : '') + '<button class="btn ghost sm" data-act="reissue" data-v="' + a.id + '">↻ ' + T('reissue_qr') + '</button></div>'
+    + (role() === 'admin' ? '<button class="btn red sm" data-act="archive" data-v="' + a.id + '">' + T('archive') + '</button>' : ''));
 }
 
-VIEW.gym = async () => {
-  const [pl] = await Promise.all([api('plans')]);
-  S.data.plans = pl.plans; S.data.catalog = pl.catalog;
-  const wd = S.data.pwd || S.b.weekday;
-  const dayPlans = pl.plans.filter((p) => +p.weekday === wd);
-  let html = '<h2>' + T('tab_gym') + '</h2>';
-  if (feat('day_plan')) {
-    html += '<div class="box"><div class="grp">' + T('day_plan') + '</div><div class="sub" style="margin:2px 0 10px">' + T('day_plan_hint') + '</div><div class="seg">' + [1, 2, 3, 4, 5, 6, 7].map((d) => '<button data-act="pwd" data-v="' + d + '" class="' + (wd === d ? 'on' : '') + '">' + wdName(d).slice(0, 2) + '</button>').join('') + '</div><div class="list" style="margin-top:6px">'
-      + [{ id: 0, name: T('all_shifts') }].concat(S.b.shifts.filter((s) => s.days.includes(wd))).map((s) => { const p = dayPlans.find((x) => +x.shift_id === s.id); return '<div class="li tap" data-act="plan" data-wd="' + wd + '" data-s="' + s.id + '"><div class="t"><b>' + esc(s.name) + (s.start ? ' · ' + s.start : '') + '</b><span>' + (p ? esc(p.title) + (p.items.length ? ' · 🎒 ' + p.items.length : '') : T('not_set')) + '</span></div><span class="pill ' + (p ? 'p-acc' : 'p-mute') + '">' + (p ? '✓' : '+') + '</span></div>'; }).join('') + '</div></div>';
+/* Bar (trener) */
+VIEW.bar = async () => {
+  const d = await api('bar');
+  S.data.products = d.products.filter((p) => p.active);
+  return '<h2>' + T('tab_bar') + '</h2><div class="grid2"><div class="stat"><div class="k">' + T('bar_today') + '</div><div class="n" style="font-size:24px;margin-top:10px">' + money(d.today) + '</div></div><div class="stat"><div class="k">' + T('bar_waiting') + '</div><div class="n ' + (d.pending.length ? 'warnc' : '') + '">' + d.pending.length + '</div></div></div>'
+    + '<button class="btn" data-act="barsell">🥤 ' + T('bar_sell') + '</button>'
+    + (d.pending.length ? '<div class="box"><div class="k">' + T('bar_waiting') + '</div><div class="list">' + d.pending.map((o) => '<div class="li">' + av(o.photo ? null : null, o.last_name + ' ' + o.first_name) + '<div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + ' · ' + money(o.amount) + '</b><span>' + esc(o.last_name + ' ' + o.first_name) + ' · ' + esc(o.created_at.slice(11, 16)) + '</span></div><button class="btn sm ghost" data-act="barhandle" data-v="' + o.id + '" data-g="0">✕</button><button class="btn sm" data-act="barhandle" data-v="' + o.id + '" data-g="1">✓</button></div>').join('') + '</div></div>' : '')
+    + '<div class="box"><div class="k">' + T('products') + '</div><div class="list">' + (S.data.products.length ? S.data.products.map((p) => '<div class="li"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : '') + '</span></div></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_products') + '</div>') + '</div></div>'
+    + '<div class="box"><div class="k">' + T('bar_recent') + '</div><div class="list">' + d.recent.map((o) => '<div class="li"><div class="t"><b>' + esc(o.name) + (o.qty > 1 ? ' ×' + o.qty : '') + '</b><span>' + esc(o.last_name + ' ' + o.first_name) + ' · ' + esc(o.created_at.slice(5, 16)) + '</span></div><span class="pill ' + (o.status === 'given' ? 'p-ok' : o.status === 'pending' ? 'p-warn' : 'p-mute') + '">' + money(o.amount) + '</span></div>').join('') + '</div></div>';
+};
+
+async function barSellSheet(athleteId) {
+  if (!S.data.products) { try { S.data.products = (await api('bar')).products.filter((p) => p.active); } catch (e) { return toast(esc(e.message), true); } }
+  let aid = athleteId || 0, pid = 0, qty = 1, list = [];
+  const sh = sheet('<h2>' + T('bar_sell') + '</h2>' + (aid ? '' : '<div class="field"><input id="bsq" type="search" placeholder="' + T('search_ph') + '"></div><div class="box list" id="bsl" style="max-height:220px;overflow:auto"></div>')
+    + '<div class="k">' + T('products') + '</div><div class="chips" id="bsp">' + S.data.products.map((p) => '<button class="chip" data-p="' + p.id + '"' + (p.stock === 0 ? ' disabled style="opacity:.4"' : '') + '>' + esc(p.name) + ' · ' + money(p.price) + '</button>').join('') + '</div>'
+    + '<div class="row"><span class="f1 k">' + T('qty') + '</span><button class="btn sm ghost" id="bsm">−</button><b id="bsn" style="width:30px;text-align:center">1</b><button class="btn sm ghost" id="bsP">+</button></div>'
+    + '<div class="box" id="bsSum"></div><button class="btn" id="bsOk" disabled>' + T('bar_sell') + '</button>');
+  const upd = () => {
+    const p = S.data.products.find((x) => x.id === pid), who = aid ? (S.data.sheetA && S.data.sheetA.id === aid ? S.data.sheetA.last_name + ' ' + S.data.sheetA.first_name : (list.find((x) => x.id === aid) || {}).name) : null;
+    $('bsn').textContent = qty;
+    $('bsSum').innerHTML = (who ? '<b>' + esc(who || '') + '</b>' : '<span class="mute">' + T('pick_athlete') + '</span>') + (p ? '<div class="v">' + esc(p.name) + ' ×' + qty + ' = ' + money(p.price * qty) + '</div>' : '');
+    $('bsOk').disabled = !(aid && p);
+  };
+  sh.querySelectorAll('#bsp .chip').forEach((c) => c.onclick = () => { pid = +c.dataset.p; sh.querySelectorAll('#bsp .chip').forEach((x) => x.classList.toggle('on', x === c)); haptic(); upd(); });
+  $('bsm').onclick = () => { qty = Math.max(1, qty - 1); upd(); };
+  $('bsP').onclick = () => { qty = Math.min(20, qty + 1); upd(); };
+  if (!aid) {
+    const load = async (q) => { try { list = (await api('athletes', { q })).list.slice(0, 30); $('bsl').innerHTML = list.map((a) => '<div class="li tap" data-pick="' + a.id + '">' + av(a.photo, a.name) + '<div class="t"><b>' + esc(a.name) + '</b><span>' + T('balance') + ': ' + money(a.balance) + '</span></div></div>').join('') || '<div class="empty">—</div>'; $('bsl').querySelectorAll('[data-pick]').forEach((li) => li.onclick = () => { aid = +li.dataset.pick; $('bsl').querySelectorAll('[data-pick]').forEach((x) => x.style.background = x === li ? 'var(--panel2)' : ''); haptic(); upd(); }); } catch (e) { toast(esc(e.message), true); } };
+    let t = 0; $('bsq').oninput = () => { clearTimeout(t); t = setTimeout(() => load($('bsq').value), 300); };
+    load('');
   }
-  html += '<div class="box"><div class="grp">' + T('shifts') + '</div><div class="list">' + S.b.shifts.map((s) => '<div class="li' + (S.b.perms.shifts ? ' tap" data-act="shift" data-v="' + s.id : '') + '"><div class="t"><b>' + esc(s.name) + ' · ' + s.start + '–' + s.end + '</b><span>' + s.days.map((d) => wdName(d).slice(0, 2)).join(', ') + '</span></div><span class="pill p-mute">' + s.taken + '/' + s.capacity + '</span></div>').join('') + (S.b.shifts.length ? '' : '<div class="empty">' + T('no_shifts') + '</div>') + '</div>'
-    + (S.b.perms.shifts ? '<button class="btn ghost" data-act="shift" data-v="0">+ ' + T('add_shift') + '</button>' : '') + '</div>';
-  if (S.b.perms.shifts) html += '<button class="btn ghost" data-act="gymset">⚙️ ' + T('gym_settings') + '</button>';
-  if (S.b.perms.broadcast && feat('broadcast')) html += '<button class="btn ghost" data-act="bcast">📢 ' + T('broadcast') + '</button>';
-  if (feat('plastic_card')) html += '<button class="btn ghost" data-act="cardorders">🪪 ' + T('card_orders') + '</button>';
-  if (atLeast('coach')) html += '<button class="btn ghost" data-act="bio">👤 ' + T('my_bio') + '</button>';
+  $('bsOk').onclick = async () => {
+    $('bsOk').disabled = true;
+    try { const r = await api('bar_sell', { athlete_id: aid, product_id: pid, qty }); closeSheet(); hapticN('success'); toast(T('sold_ok', { bal: money(r.balance) })); S.data.products = null; if (S.tab === 'bar') refresh(); } catch (e) { toast(esc(e.message), true); $('bsOk').disabled = false; }
+  };
+  upd();
+}
+
+/* Kunlik reja (trener) */
+async function plansSheet() {
+  let pl;
+  try { pl = await api('plans'); } catch (e) { return toast(esc(e.message), true); }
+  S.data.plans = pl.plans; S.data.catalog = pl.catalog;
+  sheet('<h2>' + T('day_plan') + '</h2><p class="note">' + T('day_plan_hint') + '</p><div class="box list">' + [1, 2, 3, 4, 5, 6, 7].map((d) => { const p = pl.plans.find((x) => +x.weekday === d && +x.shift_id === 0); return '<div class="li tap" data-act="plan" data-wd="' + d + '" data-s="0"><div class="av" style="font-size:12px">' + esc(wdName(d).slice(0, 2)) + '</div><div class="t"><b>' + esc(wdName(d)) + '</b><span>' + (p ? esc(p.title) + (p.items.length ? ' · 🎒 ' + p.items.length : '') : T('not_set')) + '</span></div><span class="pill ' + (p ? 'p-acc' : 'p-mute') + '">' + (p ? '✓' : '+') + '</span></div>'; }).join('') + '</div>');
+}
+
+/* Admin: Zal (smenlar, narxlar, bar mahsulotlari, karta buyurtmalari) */
+VIEW.gym = async () => {
+  const [bar, co] = await Promise.all([feat('bar') ? api('bar') : null, feat('plastic_card') ? api('card_orders') : null]);
+  let html = '<h2>' + T('tab_gym') + '</h2>'
+    + '<button class="btn ghost" data-act="gymset">⚙️ ' + T('gym_settings') + '</button>'
+    + '<div class="box"><div class="grp">' + T('shifts') + '</div><div class="list">' + S.b.shifts.map((s) => '<div class="li tap" data-act="shift" data-v="' + s.id + '"><div class="t"><b>' + esc(s.name) + ' · ' + s.start + '–' + s.end + '</b><span>' + s.days.map((d) => wdName(d).slice(0, 2)).join(', ') + '</span></div><span class="pill p-mute">' + s.taken + '/' + s.capacity + '</span></div>').join('') + (S.b.shifts.length ? '' : '<div class="empty">' + T('no_shifts') + '</div>') + '</div>'
+    + '<button class="btn ghost" data-act="shift" data-v="0">+ ' + T('add_shift') + '</button></div>';
+  if (bar) html += '<div class="box"><div class="grp">🥤 ' + T('bar_products') + '</div><div class="list">' + bar.products.map((p) => '<div class="li tap" data-act="product" data-v="' + p.id + '"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : ' · ' + T('unlimited')) + '</span></div>' + (p.active ? '' : '<span class="pill p-mute">' + T('hidden') + '</span>') + '</div>').join('') + (bar.products.length ? '' : '<div class="empty">' + T('no_products') + '</div>') + '</div>'
+    + '<button class="btn ghost" data-act="product" data-v="0">+ ' + T('add_product') + '</button></div>';
+  if (co) html += '<div class="box"><div class="grp">🪪 ' + T('card_orders') + '</div><div class="list">' + (co.list.length ? co.list.map((o) => '<div class="li"><div class="t"><b>' + esc(o.last_name + ' ' + o.first_name) + '</b><span>' + esc(o.code) + ' · ' + esc(o.created_at.slice(0, 16)) + '</span></div><button class="btn sm" data-act="printcard" data-v="' + o.athlete_id + '">🖨</button><button class="btn sm ghost" data-act="carddone" data-v="' + o.id + '">✓</button></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_card_orders') + '</div>') + '</div></div>';
+  if (bar) S.data.allProducts = bar.products;
   return html;
 };
+
+function productSheet(id) {
+  const p = (S.data.allProducts || []).find((x) => x.id === id) || { name: '', price: '', stock: null, active: true };
+  sheet('<h2>' + (id ? esc(p.name) : T('add_product')) + '</h2><form class="form" id="prF">'
+    + '<div class="field"><label for="prn">' + T('product_name') + '</label><input id="prn" value="' + esc(p.name) + '" maxlength="80" placeholder="Suv 0.5 l"></div>'
+    + '<div class="grid2"><div class="field"><label for="prp">' + T('price') + '</label><input id="prp" type="number" inputmode="numeric" value="' + esc(p.price) + '"></div><div class="field"><label for="prs">' + T('stock') + '</label><input id="prs" type="number" inputmode="numeric" value="' + (p.stock === null ? '' : p.stock) + '" placeholder="∞"></div></div>'
+    + '<div class="sub" style="margin:0">' + T('stock_hint') + '</div>'
+    + (id ? '<label class="check"><input type="checkbox" id="prh"' + (p.active ? '' : ' checked') + '> <span>' + T('hide_product') + '</span></label>' : '')
+    + '<button class="btn" type="submit">' + T('save') + '</button></form>');
+  $('prF').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await api('product_save', { id, name: $('prn').value, price: +$('prp').value, stock: $('prs').value === '' ? null : +$('prs').value, inactive: id ? $('prh').checked : false }); closeSheet(); toast(T('saved')); refresh(); } catch (e) { toast(esc(e.message), true); }
+  };
+}
+
+/* Admin: rejali xabarlar va cron */
+VIEW.sched = async () => {
+  const d = await api('sched_list');
+  S.data.sched = d.list;
+  const ago = d.cron_last ? Math.round((Date.now() / 1000 - d.cron_last) / 60) : null;
+  const ok = ago !== null && ago <= 10;
+  const tgt = (t) => t.startsWith('shift:') ? ((S.b.shifts.find((s) => 'shift:' + s.id === t) || {}).name || t) : T('tg_' + t);
+  const when = (m) => m.kind === 'once' ? fmtD(m.run_date) + ' ' + m.time : (m.kind === 'daily' ? T('every_day') : m.days.split(',').map((x) => wdName(+x).slice(0, 2)).join(', ')) + ' · ' + m.time;
+  return '<h2>' + T('tab_sched') + '</h2><div class="sub">' + T('sched_hint') + '</div>'
+    + '<div class="box ' + (ok ? 'hl' : '') + '"><div class="row"><div class="f1"><div class="k">' + T('cron_status') + '</div><b class="' + (ok ? 'okc' : 'warnc') + '">' + (ago === null ? T('cron_never') : T('cron_ago', { n: ago })) + '</b></div><button class="btn sm ghost" data-act="cronrun">▶ ' + T('run_now') + '</button></div>'
+    + '<p class="note" style="margin:10px 0 6px">' + T('cron_help') + '</p><div class="copy" style="font-size:12px;letter-spacing:0"><span style="word-break:break-all">*/5 * * * * ' + esc(d.cron_cmd) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.cron_cmd) + '">' + T('copy') + '</button></div>'
+    + '<p class="note" style="margin:10px 0 6px">' + T('cron_url_help') + '</p><div class="copy" style="font-size:12px;letter-spacing:0"><span style="word-break:break-all">' + esc(d.cron_url) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.cron_url) + '">' + T('copy') + '</button></div></div>'
+    + '<button class="btn" data-act="sched" data-v="0">+ ' + T('sched_add') + '</button>'
+    + (d.list.length ? d.list.map((m) => '<div class="box"><div class="row" style="align-items:flex-start"><div class="f1 tap" data-act="sched" data-v="' + m.id + '" style="cursor:pointer"><div class="k">' + esc(when(m)) + ' · ' + esc(tgt(m.target)) + '</div><p class="note" style="margin:6px 0 0;color:var(--fg)">' + esc(m.text.length > 140 ? m.text.slice(0, 140) + '…' : m.text) + '</p>' + (m.last_sent ? '<div class="sub" style="margin:6px 0 0">' + T('last_sent', { date: fmtD(m.last_sent) }) + '</div>' : '') + '</div><button class="sw ' + (+m.active ? 'on' : '') + '" data-act="schedtg" data-v="' + m.id + '" aria-label="on"></button></div></div>').join('')
+      : '<div class="box empty"><div class="big">🗓</div>' + T('sched_empty') + '</div>');
+};
+
+function schedSheet(id) {
+  const m = (S.data.sched || []).find((x) => +x.id === id) || { text: '', target: 'athletes', kind: 'weekly', days: '1,3,5', time: '09:00', run_date: localDate() };
+  let kind = m.kind; const days = new Set(String(m.days).split(',').map(Number));
+  const targets = [['athletes', T('tg_athletes')], ['all', T('tg_all')], ['debtors', T('tg_debtors')], ['staff', T('tg_staff')]].concat(S.b.shifts.map((s) => ['shift:' + s.id, s.name]));
+  const sh = sheet('<h2>' + (id ? T('edit') : T('sched_add')) + '</h2><form class="form" id="scF">'
+    + '<div class="field"><label for="sct">' + T('msg_text') + '</label><textarea id="sct" maxlength="3500" placeholder="' + T('sched_ph') + '">' + esc(m.text) + '</textarea></div>'
+    + '<div class="field"><label for="scg">' + T('to_whom') + '</label><select id="scg">' + targets.map(([k, l]) => '<option value="' + esc(k) + '"' + (m.target === k ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></div>'
+    + '<div class="field"><label>' + T('repeat') + '</label><div class="seg" id="scK">' + [['weekly', T('k_weekly')], ['daily', T('k_daily')], ['once', T('k_once')]].map(([k, l]) => '<button type="button" data-k="' + k + '" class="' + (kind === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div></div>'
+    + '<div class="field" id="scDays"><label>' + T('days') + '</label><div class="chips">' + [1, 2, 3, 4, 5, 6, 7].map((d) => '<button type="button" class="chip ' + (days.has(d) ? 'on' : '') + '" data-d="' + d + '">' + wdName(d).slice(0, 2) + '</button>').join('') + '</div></div>'
+    + '<div class="grid2"><div class="field" id="scDate"><label for="scd">' + T('date') + '</label><input id="scd" type="date" value="' + esc(m.run_date || '') + '"></div><div class="field"><label for="scm">' + T('time') + '</label><input id="scm" type="time" value="' + esc(m.time) + '"></div></div>'
+    + '<button class="btn" type="submit">' + T('save') + '</button><button class="btn ghost" type="button" id="scTest">' + T('send_test') + '</button>'
+    + (id ? '<button class="btn red" type="button" id="scDel">' + T('delete') + '</button>' : '') + '</form>');
+  const vis = () => { $('scDays').hidden = kind !== 'weekly'; $('scDate').hidden = kind !== 'once'; };
+  sh.querySelectorAll('#scK button').forEach((b) => b.onclick = () => { kind = b.dataset.k; sh.querySelectorAll('#scK button').forEach((x) => x.classList.toggle('on', x === b)); vis(); });
+  sh.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { const d = +b.dataset.d; days.has(d) ? days.delete(d) : days.add(d); b.classList.toggle('on', days.has(d)); haptic(); });
+  vis();
+  $('scF').onsubmit = async (ev) => {
+    ev.preventDefault();
+    try { await api('sched_save', { id, text: $('sct').value, target: $('scg').value, kind, days: Array.from(days), time: $('scm').value, run_date: $('scd').value }); closeSheet(); toast(T('saved')); hapticN('success'); refresh(); } catch (e) { toast(esc(e.message), true); }
+  };
+  $('scTest').onclick = async () => { try { await api('sched_test', { text: $('sct').value }); toast(T('test_sent')); } catch (e) { toast(esc(e.message), true); } };
+  if ($('scDel')) $('scDel').onclick = async () => { try { await api('sched_delete', { id }); closeSheet(); toast(T('deleted')); refresh(); } catch (e) { toast(esc(e.message), true); } };
+}
 
 function planSheet(wd, sid) {
   const p = (S.data.plans || []).find((x) => +x.weekday === wd && +x.shift_id === sid) || {};
@@ -534,14 +666,14 @@ function shiftSheet(id) {
 
 async function gymSettings() {
   const sh = sheet('<h2>' + T('gym_settings') + '</h2><form class="form" id="gsF">'
-    + (S.b.perms.payments ? '<div class="grp">' + T('prices') + '</div><div class="grid3">' + [1, 2, 3].map((n) => '<div class="field"><label for="p' + n + '">' + n + ' ' + T('shift_short') + '</label><input id="p' + n + '" type="number" inputmode="numeric" value="' + S.b.prices[n] + '"></div>').join('') + '</div>'
+    + ('<div class="grp">' + T('prices') + '</div><div class="grid3">' + [1, 2, 3].map((n) => '<div class="field"><label for="p' + n + '">' + n + ' ' + T('shift_short') + '</label><input id="p' + n + '" type="number" inputmode="numeric" value="' + S.b.prices[n] + '"></div>').join('') + '</div>'
       + '<div class="field"><label for="cn">' + T('card_number') + '</label><input id="cn" inputmode="numeric" placeholder="8600 0000 0000 0000"></div><div class="field"><label for="ch">' + T('card_holder') + '</label><input id="ch"></div>'
-      + '<div class="field"><label for="cp">' + T('plastic_price') + '</label><input id="cp" type="number" inputmode="numeric" value="' + S.b.card_price + '"></div>' : '')
+      + '<div class="field"><label for="cp">' + T('plastic_price') + '</label><input id="cp" type="number" inputmode="numeric" value="' + S.b.card_price + '"></div>')
     + '<div class="grp">' + T('attendance') + '</div><div class="field"><label for="cm">' + T('auto_out') + '</label><select id="cm"><option value="shift_end">' + T('out_shift_end') + '</option><option value="hours">' + T('out_hours') + '</option></select></div>'
     + '<div class="grid2"><div class="field"><label for="chh">' + T('hours') + '</label><input id="chh" type="number" min="1" max="12" value="2"></div><div class="field"><label for="rb">' + T('remind_before') + '</label><input id="rb" type="number" min="10" max="600" value="60"></div></div>'
     + '<div class="field"><label for="rl">' + T('rules') + '</label><textarea id="rl" maxlength="2000">' + esc(S.b.rules) + '</textarea></div>'
     + '<button class="btn" type="submit">' + T('save') + '</button></form>');
-  try { const d = await api('pay_info'); if ($('cn')) { $('cn').value = d.card_number; $('ch').value = d.card_holder; } } catch (e) { /* majburiy emas */ }
+  try { const d = await api('gym_info'); $('cn').value = d.card_number; $('ch').value = d.card_holder; $('cm').value = d.checkout_mode; $('chh').value = d.checkout_hours; $('rb').value = d.remind_before_min; } catch (e) { /* majburiy emas */ }
   sh.querySelector('#gsF').onsubmit = async (ev) => {
     ev.preventDefault();
     const p = { checkout_mode: $('cm').value, checkout_hours: $('chh').value, remind_before_min: $('rb').value, rules: $('rl').value };
@@ -582,10 +714,11 @@ AFTER.brand = () => {
 
 VIEW.team = async () => {
   const d = await api('staff');
-  const p = d.coach_perms || {};
-  return '<h2>' + T('tab_team') + '</h2><div class="box list">' + d.list.map((u) => '<div class="li tap" data-act="staffu" data-v="' + u.id + '" data-r="' + u.role + '" data-n="' + esc((u.first_name || '') + ' ' + (u.last_name || '')) + '">' + av(null, u.first_name) + '<div class="t"><b>' + esc((u.first_name || '') + ' ' + (u.last_name || '')) + '</b><span>' + (u.username ? '@' + esc(u.username) : '') + '</span></div><span class="pill ' + (u.role === 'admin' ? 'p-acc' : u.role === 'owner' ? 'p-warn' : 'p-ok') + '">' + T('role_' + u.role) + '</span></div>').join('') + '</div>'
-    + '<div class="grid2"><button class="btn ghost" data-act="invite" data-v="coach">+ ' + T('role_coach') + '</button>' + (role() === 'admin' ? '<button class="btn ghost" data-act="invite" data-v="owner">+ ' + T('role_owner') + '</button>' : '') + '</div>'
-    + '<div class="box"><div class="grp">' + T('coach_perms') + '</div>' + [['payments', T('perm_payments')], ['shifts', T('perm_shifts')], ['broadcast', T('perm_broadcast')]].map(([k, l]) => '<div class="tg"><div class="t">' + l + '</div><button class="sw ' + (p[k] ? 'on' : '') + '" data-act="perm" data-v="' + k + '" aria-label="' + esc(l) + '"></button></div>').join('') + '</div>';
+  return '<h2>' + T('tab_team') + '</h2>'
+    + '<div class="grid2"><button class="btn" data-act="invite" data-v="coach">+ ' + T('add_coach') + '</button><button class="btn" data-act="addathlete">+ ' + T('add_athlete') + '</button></div>'
+    + '<div class="box"><div class="k">' + T('staff') + '</div><div class="list">' + d.list.map((u) => '<div class="li tap" data-act="staffu" data-v="' + u.id + '" data-r="' + u.role + '" data-n="' + esc((u.first_name || '') + ' ' + (u.last_name || '')) + '">' + av(null, u.first_name) + '<div class="t"><b>' + esc((u.first_name || '') + ' ' + (u.last_name || '')) + '</b><span>' + (u.username ? '@' + esc(u.username) : '') + '</span></div><span class="pill ' + (u.role === 'admin' ? 'p-acc' : 'p-ok') + '">' + T('role_' + u.role) + '</span></div>').join('') + '</div></div>'
+    + '<div class="box"><div class="k">' + T('coach_can') + '</div><p class="note">' + T('coach_can_text') + '</p></div>'
+    + '<button class="btn ghost" data-act="invite" data-v="admin">+ ' + T('add_admin') + '</button>';
 };
 
 VIEW.system = async () => {
@@ -593,6 +726,7 @@ VIEW.system = async () => {
   return healthHtml(d) + '<div class="box"><div class="grp">🛡 ' + T('safe_mode') + '</div><p class="note">' + T('safe_hint') + '</p><div class="tg"><div class="t">' + T('safe_mode') + '</div><button class="sw ' + (d.safe_mode ? 'on' : '') + '" data-act="safe"></button></div></div>'
     + '<div class="box"><div class="grp">🗄 ' + T('backups') + '</div><div class="list">' + (d.backups.length ? d.backups.map((b) => '<div class="li"><div class="t"><b>' + new Date(b.time * 1000).toLocaleString('ru-RU').slice(0, 17) + '</b><span>' + esc(b.file.replace(/^zaxira-[0-9-]+-|\.sql\.gz$/g, '')) + ' · ' + Math.round(b.size / 1024) + ' KB</span></div><button class="btn sm ghost" data-act="restore" data-v="' + esc(b.file) + '">' + T('restore') + '</button></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_backups') + '</div>') + '</div>'
     + '<div class="grid2" style="margin-top:10px"><button class="btn sm" data-act="backup">' + T('backup_now') + '</button><button class="btn sm ghost" data-act="backup" data-v="send">' + T('backup_send') + '</button></div></div>'
+    + (feat('mcp') ? '<div class="box"><div class="grp">🤖 MCP</div><p class="note">' + T('mcp_hint') + '</p><div class="copy" style="font-size:12px;letter-spacing:0"><span style="word-break:break-all" id="mcpUrl">' + esc(d.mcp_url) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(d.mcp_url) + '">' + T('copy') + '</button></div><button class="btn sm red" style="margin-top:10px" data-act="mcpregen">↻ ' + T('mcp_regen') + '</button></div>' : '')
     + '<div class="box"><div class="grp">' + T('reserve_panel') + '</div><p class="note">' + T('reserve_hint') + '</p><div class="copy" style="font-size:13px;letter-spacing:0"><span style="word-break:break-all">' + esc(new URL('../admin/', location.href).href) + '</span><button class="btn sm ghost" data-act="copy" data-v="' + esc(new URL('../admin/', location.href).href) + '">' + T('copy') + '</button></div></div>'
     + '<div class="box"><div class="k">' + T('activity') + '</div><div class="list">' + d.log.map((l) => '<div class="li"><div class="t"><b style="white-space:normal">' + esc(l.action) + '</b><span>' + esc(l.who) + ' · ' + esc(l.created_at.slice(5, 16)) + '</span></div></div>').join('') + '</div></div>';
 };
@@ -620,18 +754,28 @@ const ACT = {
     store.set(key, list); el.classList.toggle('on', i < 0); el.textContent = (i < 0 ? '✓ ' : '') + x; haptic();
     if (i < 0 && list.length === n) { confetti(); hapticN('success'); toast(T('bag_ready')); }
   },
-  payn(el) { S.data.payN = +el.dataset.v; S.data.rcpt = null; haptic(); refresh(); },
-  paykind(el) { S.data.payKind = el.dataset.v; S.data.rcpt = null; refresh(); },
-  paycard() { S.data.payKind = 'card'; S.tab = 'pay'; render(); },
+  tpa(el) { const i = $('tpa'); if (i) { i.value = el.dataset.v; S.data.tpa = el.dataset.v; } haptic(); },
   async paysend(el) {
+    const amount = +($('tpa') ? $('tpa').value : 0);
     if (!S.data.rcpt) return;
+    if (!(amount >= 1000)) return toast(T('e_amount'), true);
     el.disabled = true; el.textContent = T('sending');
     try {
-      await api('pay_upload', { athlete_id: curA().id, kind: S.data.payKind || 'subscription', shifts_count: S.data.payN, data: S.data.rcpt.data });
-      S.data.rcpt = null; S.data.payKind = null; hapticN('success'); confetti(); toast(T('receipt_sent')); refresh();
+      await api('pay_upload', { athlete_id: curA().id, amount, data: S.data.rcpt.data });
+      S.data.rcpt = null; S.data.tpa = ''; hapticN('success'); confetti(); toast(T('receipt_sent')); refresh();
     } catch (e) { toast(esc(e.message), true); el.disabled = false; el.textContent = T('send_receipt'); }
   },
-  async ownlink(el) { try { const r = await api('own_link', { athlete_id: +el.dataset.v }); shareLink(r.link, T('own_share')); } catch (e) { toast(esc(e.message), true); } },
+  async cardorder() {
+    const a = curA();
+    if (!(await confirmSheet(T('card_confirm', { price: money(S.b.card_price) }), T('yes_order')))) return;
+    try { const r = await api('card_order', { athlete_id: a.id }); hapticN('success'); confetti(); toast(T('card_ordered', { bal: money(r.balance) })); await reboot(); }
+    catch (e) { toast(esc(e.message), true); }
+  },
+  async barbuy(el) {
+    if (!(await confirmSheet(T('buy_confirm', { name: el.dataset.n, price: money(+el.dataset.p) }), T('buy')))) return;
+    try { const r = await api('bar_order', { athlete_id: curA().id, product_id: +el.dataset.v, qty: 1 }); hapticN('success'); toast(T('bar_ordered', { bal: money(r.balance) })); await reboot(); }
+    catch (e) { toast(esc(e.message), true); }
+  },
   scanqr() {
     if (!tg || !tg.showScanQrPopup || !tg.isVersionAtLeast || !tg.isVersionAtLeast('6.4')) return manualCode();
     tg.showScanQrPopup({ text: T('scan_text') }, (text) => {
@@ -661,7 +805,10 @@ const ACT = {
   async debtors() { S.data.af = 'debt'; S.tab = 'athletes'; render(); },
   rst(el) { S.data.rst = el.dataset.v; refresh(); },
   viewimg(el) { sheet('<img src="' + esc(el.dataset.v) + '" alt="" style="width:100%;border-radius:14px">'); },
-  async approve(el) { el.disabled = true; try { await api('pay_review', { id: +el.dataset.v, ok: true }); hapticN('success'); toast(T('approved_ok')); refresh(); } catch (e) { toast(esc(e.message), true); el.disabled = false; } },
+  approve(el) {
+    sheet('<h2>' + T('approve') + '</h2><p class="note">' + esc(el.dataset.n) + '</p><div class="field"><label for="apA">' + T('amount_check') + '</label><input id="apA" type="number" inputmode="numeric" value="' + esc(el.dataset.a) + '"></div><button class="btn" id="apOk">' + T('approve') + '</button>');
+    $('apOk').onclick = async () => { $('apOk').disabled = true; try { await api('pay_review', { id: +el.dataset.v, ok: true, amount: +$('apA').value }); closeSheet(); hapticN('success'); toast(T('approved_ok')); refresh(); } catch (e) { toast(esc(e.message), true); $('apOk').disabled = false; } };
+  },
   reject(el) {
     const quick = [T('rr_amount'), T('rr_unclear'), T('rr_not_found')];
     sheet('<h2>' + T('reject') + '</h2><div class="chips">' + quick.map((q) => '<button class="chip" data-q="' + esc(q) + '">' + esc(q) + '</button>').join('') + '</div><div class="field"><textarea id="rr" placeholder="' + T('reason') + '" maxlength="250"></textarea></div><button class="btn red" id="rrOk">' + T('reject') + '</button>');
@@ -683,17 +830,7 @@ const ACT = {
     document.querySelectorAll('#bcT button').forEach((b) => b.onclick = () => { sid = +b.dataset.s; document.querySelectorAll('#bcT button').forEach((x) => x.classList.toggle('on', x === b)); });
     $('bcOk').onclick = async () => { $('bcOk').disabled = true; try { const r = await api('broadcast', { text: $('bcx').value, shift_id: sid }); closeSheet(); toast(T('sent_n', { n: r.n })); } catch (e) { toast(esc(e.message), true); $('bcOk').disabled = false; } };
   },
-  async cardorders() {
-    try {
-      const r = await api('card_orders');
-      sheet('<h2>' + T('card_orders') + '</h2><div class="box list">' + (r.list.length ? r.list.map((o) => '<div class="li"><div class="t"><b>' + esc(o.last_name + ' ' + o.first_name) + '</b><span>' + esc(o.code) + ' · ' + (o.status === 'paid' ? T('st_approved') : T('st_pending')) + '</span></div>' + (o.status === 'paid' ? '<button class="btn sm" data-act="printcard" data-v="' + o.athlete_id + '">🖨</button><button class="btn sm ghost" data-act="carddone" data-v="' + o.id + '">✓</button>' : '') + '</div>').join('') : '<div class="empty">—</div>') + '</div>');
-    } catch (e) { toast(esc(e.message), true); }
-  },
   async carddone(el) { try { await api('card_order_done', { id: +el.dataset.v }); el.closest('.li').remove(); toast(T('saved')); } catch (e) { toast(esc(e.message), true); } },
-  bio() {
-    sheet('<h2>' + T('my_bio') + '</h2><p class="note">' + T('bio_hint') + '</p><div class="field"><textarea id="bio" maxlength="500"></textarea></div><button class="btn" id="bioOk">' + T('save') + '</button>');
-    $('bioOk').onclick = async () => { try { await api('set_bio', { bio: $('bio').value }); closeSheet(); toast(T('saved')); } catch (e) { toast(esc(e.message), true); } };
-  },
   async feat(el) {
     const on = !el.classList.contains('on'); el.classList.toggle('on', on); haptic('medium');
     try { await api('feature_set', { k: el.dataset.v, on }); S.b.features[el.dataset.v] = on; toast(on ? T('feat_on') : T('feat_off')); } catch (e) { el.classList.toggle('on', !on); toast(esc(e.message), true); }
@@ -702,15 +839,33 @@ const ACT = {
   staffu(el) {
     const id = +el.dataset.v, cur = el.dataset.r;
     if (id === S.b.me.id) return;
-    const opts = role() === 'admin' ? ['user', 'coach', 'owner', 'admin'] : ['user', 'coach'];
+    const opts = ['user', 'coach', 'admin'];
     sheet('<h2>' + esc(el.dataset.n) + '</h2><div class="list box">' + opts.map((r) => '<div class="li tap" data-act="setrole" data-u="' + id + '" data-v="' + r + '"><div class="t"><b>' + T('role_' + r) + '</b><span>' + (r === 'user' ? T('remove_staff') : '') + '</span></div>' + (r === cur ? '<span class="pill p-acc">✓</span>' : '') + '</div>').join('') + '</div>');
   },
   async setrole(el) { try { await api('role_set', { user_id: +el.dataset.u, role: el.dataset.v }); closeSheet(); toast(T('saved')); refresh(); } catch (e) { toast(esc(e.message), true); } },
-  async perm(el) {
-    el.classList.toggle('on');
-    const p = {}; document.querySelectorAll('[data-act="perm"]').forEach((x) => { p[x.dataset.v] = x.classList.contains('on'); });
-    try { await api('coach_perms', p); toast(T('saved')); } catch (e) { el.classList.toggle('on'); toast(esc(e.message), true); }
+  addathlete() { anketa(0, true); },
+  async editathlete(el) { const a = S.data.sheetA; closeSheet(true); setTimeout(() => anketa(a.id, true, a), 50); },
+  async mklink(el) { try { const r = await api('link_create', { id: +el.dataset.v, relation: el.dataset.r }); const a = S.data.sheetA; shareLink(r.link, T('link_share', { name: a.last_name + ' ' + a.first_name, rel: T('rel_' + el.dataset.r) })); } catch (e) { toast(esc(e.message), true); } },
+  async unlink(el) { if (!(await confirmSheet(T('unlink_q'), T('delete'), true))) return; try { await api('unlink', { id: +el.dataset.v, relation: el.dataset.r }); toast(T('deleted')); } catch (e) { toast(esc(e.message), true); } },
+  cash(el) {
+    const id = +el.dataset.v;
+    sheet('<h2>' + T('add_money') + '</h2><p class="note">' + T('cash_hint') + '</p><div class="field"><label for="caA">' + T('amount') + '</label><input id="caA" type="number" inputmode="numeric" min="1000"></div><div class="field"><label for="caN">' + T('note') + '</label><input id="caN" maxlength="120" placeholder="' + T('cash_ph') + '"></div><button class="btn" id="caOk">' + T('add_money') + '</button>');
+    $('caOk').onclick = async () => { $('caOk').disabled = true; try { const r = await api('cash', { id, amount: +$('caA').value, note: $('caN').value }); closeSheet(); hapticN('success'); toast(T('cash_ok', { bal: money(r.balance) })); refresh(); } catch (e) { toast(esc(e.message), true); $('caOk').disabled = false; } };
   },
+  adjust(el) {
+    const id = +el.dataset.v;
+    sheet('<h2>' + T('adjust') + '</h2><p class="note">' + T('adjust_hint') + '</p><div class="field"><label for="adA">' + T('amount') + '</label><input id="adA" type="number" inputmode="numeric" placeholder="-10000"></div><div class="field"><label for="adN">' + T('note') + '</label><input id="adN" maxlength="120"></div><button class="btn" id="adOk">' + T('save') + '</button>');
+    $('adOk').onclick = async () => { try { const r = await api('adjust', { id, amount: +$('adA').value, note: $('adN').value }); closeSheet(); toast(T('cash_ok', { bal: money(r.balance) })); refresh(); } catch (e) { toast(esc(e.message), true); } };
+  },
+  barsell() { barSellSheet(0); },
+  barsellfor(el) { const id = +el.dataset.v; closeSheet(true); setTimeout(() => barSellSheet(id), 50); },
+  async barhandle(el) { try { await api('bar_handle', { id: +el.dataset.v, give: el.dataset.g === '1' }); toast(el.dataset.g === '1' ? T('given') : T('cancelled_refund')); refresh(); } catch (e) { toast(esc(e.message), true); } },
+  plans() { plansSheet(); },
+  product(el) { productSheet(+el.dataset.v); },
+  sched(el) { schedSheet(+el.dataset.v); },
+  async schedtg(el) { const on = !el.classList.contains('on'); el.classList.toggle('on', on); try { await api('sched_toggle', { id: +el.dataset.v, on }); } catch (e) { el.classList.toggle('on', !on); toast(esc(e.message), true); } },
+  async cronrun(el) { el.disabled = true; try { await api('cron_run'); toast(T('cron_done')); refresh(); } catch (e) { toast(esc(e.message), true); el.disabled = false; } },
+  async mcpregen() { if (!(await confirmSheet(T('mcp_regen_q'), T('mcp_regen'), true))) return; try { await api('mcp_info', { regen: true }); toast(T('saved')); refresh(); } catch (e) { toast(esc(e.message), true); } },
   async fix(el) {
     el.disabled = true; el.textContent = '⏳ ' + T('fixing');
     try {

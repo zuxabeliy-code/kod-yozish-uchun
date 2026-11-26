@@ -5,9 +5,16 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/bootstrap.php';
 
 $in = json_decode(file_get_contents('php://input') ?: '', true) ?: [];
-$from = tg_check_init_data((string)($in['initData'] ?? ''));
+// initData ham tanada, ham sarlavhada keladi (ba'zi hostinglar biri ni kesadi)
+$initData = (string)($in['initData'] ?? '');
+if ($initData === '') {
+    $initData = (string)($_SERVER['HTTP_X_TG_INIT'] ?? '');
+}
+$why = null;
+$from = tg_check_init_data($initData, 86400, $why);
 if (!$from) {
-    json_out(['ok' => false, 'error' => 'Ilovani Telegram ichidan oching.'], 401);
+    log_msg('auth', 'rad: ' . $why . ', uzunlik ' . strlen($initData) . ', ' . substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 80));
+    json_out(['ok' => false, 'code' => 'auth_' . $why, 'error' => $why === 'empty' ? t('e_open_from_menu') : t('e_auth')], 401);
 }
 try {
     $U = user_upsert($from);
@@ -70,7 +77,7 @@ function athlete_summary(array $a, bool $withSecret): array
         'shifts' => $shifts, 'birth_date' => $a['birth_date'], 'age' => age_of($a['birth_date']),
         'month' => (int)q("SELECT COUNT(*) FROM attendance WHERE athlete_id = ? AND day >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [$a['id']])->fetchColumn(),
         'streak' => feature_on('streak') ? athlete_streak((int)$a['id']) : 0,
-        'own_linked' => !empty($a['own_user_id']),
+        'balance' => (int)$a['balance'], 'price' => price_for((int)$a['shifts_count']), 'relation' => $a['relation'] ?? null,
     ];
     if ($withSecret) {
         $out += [
@@ -143,7 +150,7 @@ try {
             $list = array_map(fn($a) => athlete_summary($a, true), athletes_of($U));
             json_out(['ok' => true,
                 'me' => ['id' => (int)$U['id'], 'name' => user_name($U), 'role' => $U['role'], 'lang' => lang_cur(), 'lang_set' => (bool)$U['lang']],
-                'perms' => ['payments' => can($U, 'payments'), 'shifts' => can($U, 'shifts'), 'broadcast' => can($U, 'broadcast')],
+                'perms' => ['payments' => can($U, 'payments'), 'settings' => can($U, 'settings'), 'broadcast' => can($U, 'broadcast')],
                 'brand' => ['name' => setting('brand_name'), 'sub' => setting('brand_sub'), 'accent' => setting('accent'), 'css' => setting('custom_css')],
                 'features' => $feat, 'safe_mode' => setting('safe_mode') === '1', 't' => strings_for(lang_cur()),
                 'athletes' => $list, 'weekday' => weekday_today(), 'bot' => (string)cfg('bot.username'),
@@ -165,9 +172,15 @@ try {
         // ===================== Sportchi / ota-ona =====================
         case 'athlete_save':
             $id = i_in('id');
-            $a = $id ? athlete_owned($U, $id) : null;
+            $staff = role_at_least($U, 'coach') && !empty($in['staff']);
+            $a = $id ? ($staff ? athlete_get($id) : athlete_owned($U, $id)) : null;
             if ($id && !$a) {
                 fail(t('e_not_found'));
+            }
+            // O'zi ro'yxatdan o'tganda: kim uchun (ota-ona yoki sportchining o'zi). Bitta akkaunt = bitta yangi anketa.
+            $rel = in_array($in['relation'] ?? '', ['parent', 'parent2', 'self'], true) ? $in['relation'] : 'parent';
+            if (!$id && !$staff && athletes_of($U)) {
+                fail(t('e_already_registered'));
             }
             $f = [
                 'last_name' => s_in('last_name', 64), 'first_name' => s_in('first_name', 64), 'middle_name' => s_in('middle_name', 64),
@@ -196,6 +209,9 @@ try {
             if (age_of($f['birth_date']) < 18 && ($f['parent_name'] === '' || !preg_match('~^\+?[\d\s()-]{9,20}$~', $f['parent_phone']))) {
                 fail(t('e_parent'));
             }
+            if (!$a && !$staff && $rel === 'self' && age_of($f['birth_date']) < 14) {
+                fail(t('e_self_young'));
+            }
             if (!$a && empty($in['consent'])) {
                 fail(t('e_consent'));
             }
@@ -222,9 +238,12 @@ try {
             } else {
                 q('INSERT INTO athletes (parent_user_id, last_name, first_name, middle_name, birth_date, doc_type, doc_number, phone, address, parent_name, parent_phone, height, weight, health, level, qr_token, shifts_count, consent_at)
                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())',
-                    [$U['id'], $f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'] ?: null, $f['address'] ?: null, $f['parent_name'] ?: null, $f['parent_phone'] ?: null, $f['height'], $f['weight'], $f['health'] ?: null, $f['level'], rand_token(18), count($shiftIds)]);
+                    [$staff ? null : $U['id'], $f['last_name'], $f['first_name'], $f['middle_name'] ?: null, $f['birth_date'], $f['doc_type'], $f['doc_number'], $f['phone'] ?: null, $f['address'] ?: null, $f['parent_name'] ?: null, $f['parent_phone'] ?: null, $f['height'], $f['weight'], $f['health'] ?: null, $f['level'], rand_token(18), count($shiftIds)]);
                 $aid = (int)$pdo->lastInsertId();
                 q('UPDATE athletes SET code = ? WHERE id = ?', [setting('code_prefix') . '-' . str_pad((string)$aid, 4, '0', STR_PAD_LEFT), $aid]);
+                if (!$staff) {
+                    athlete_link_user($aid, (int)$U['id'], $rel);
+                }
             }
             q('DELETE FROM athlete_shifts WHERE athlete_id = ?', [$aid]);
             foreach ($shiftIds as $sid) {
@@ -233,11 +252,16 @@ try {
             q('UPDATE athletes SET shifts_count = ? WHERE id = ?', [count($shiftIds), $aid]);
             $pdo->commit();
             $na = athlete_get($aid);
+            $link = null;
             if (!$a) {
-                log_action($U, "Yangi sportchi: " . athlete_full($na));
-                notify_staff('coach', t('n_new_athlete', ['name' => e(athlete_full($na)), 'code' => e($na['code'])], 'uz'));
+                log_action($U, ($staff ? 'Xodim qo\'shdi: ' : 'Yangi sportchi: ') . athlete_full($na));
+                if ($staff) {
+                    $link = link_create($aid, $rel, $U);
+                } else {
+                    notify_staff('coach', t('n_new_athlete', ['name' => e(athlete_full($na)), 'code' => e($na['code'])], 'uz'));
+                }
             }
-            json_out(['ok' => true, 'athlete' => athlete_summary($na, true)]);
+            json_out(['ok' => true, 'athlete' => athlete_summary($na, true), 'link' => $link, 'relation' => $rel]);
 
         case 'photo':
             need_feature('photo');
@@ -282,14 +306,21 @@ try {
             json_out(['ok' => true, 'week' => $out]);
 
         case 'pay_info':
-            $hist = [];
-            $ids = array_map(fn($a) => (int)$a['id'], athletes_of($U));
-            if ($ids) {
-                $hist = q('SELECT p.id, p.athlete_id, p.kind, p.amount, p.status, p.reason, p.created_at FROM payments p WHERE p.athlete_id IN (' . implode(',', $ids) . ') ORDER BY p.id DESC LIMIT 20')->fetchAll();
+            $a = athlete_owned($U, i_in('athlete_id'));
+            if (!$a) {
+                fail(t('e_not_found'));
             }
-            json_out(['ok' => true, 'card_number' => setting('card_number'), 'card_holder' => setting('card_holder'), 'history' => $hist]);
+            json_out(['ok' => true, 'card_number' => setting('card_number'), 'card_holder' => setting('card_holder'),
+                'balance' => (int)$a['balance'], 'price' => price_for((int)$a['shifts_count']),
+                'pending' => q("SELECT id, amount, created_at FROM payments WHERE athlete_id = ? AND status = 'pending'", [$a['id']])->fetchAll(),
+                'history' => q('SELECT amount, type, note, balance_after, created_at FROM transactions WHERE athlete_id = ? ORDER BY id DESC LIMIT 30', [$a['id']])->fetchAll(),
+                'rejected' => q("SELECT amount, reason, created_at FROM payments WHERE athlete_id = ? AND status = 'rejected' AND reviewed_at > DATE_SUB(NOW(), INTERVAL 14 DAY) ORDER BY id DESC LIMIT 3", [$a['id']])->fetchAll(),
+                'products' => feature_on('bar') ? array_map(fn($p) => ['id' => (int)$p['id'], 'name' => $p['name'], 'price' => (int)$p['price'], 'stock' => $p['stock'] === null ? null : (int)$p['stock']], products_list()) : [],
+                'bar_pending' => feature_on('bar') ? q("SELECT id, name, qty, amount, created_at FROM bar_orders WHERE athlete_id = ? AND status = 'pending' ORDER BY id DESC", [$a['id']])->fetchAll() : [],
+            ]);
 
         case 'pay_upload':
+            // Balansni to'ldirish: kartaga o'tkazib, chek yuklanadi
             $a = athlete_owned($U, i_in('athlete_id'));
             if (!$a) {
                 fail(t('e_not_found'));
@@ -297,13 +328,11 @@ try {
             if (setting('card_number') === '') {
                 fail(t('e_no_card'));
             }
-            $kind = ($in['kind'] ?? '') === 'card' ? 'card' : 'subscription';
-            if ($kind === 'card') {
-                need_feature('plastic_card');
+            $amount = i_in('amount');
+            if ($amount < 1000 || $amount > 50000000) {
+                fail(t('e_amount'));
             }
-            $n = $kind === 'card' ? 0 : max(1, min(3, i_in('shifts_count') ?: (int)$a['shifts_count']));
-            $amount = $kind === 'card' ? (int)setting('card_price') : price_for($n);
-            if (row("SELECT 1 FROM payments WHERE athlete_id = ? AND kind = ? AND status = 'pending'", [$a['id'], $kind])) {
+            if ((int)q("SELECT COUNT(*) FROM payments WHERE athlete_id = ? AND status = 'pending'", [$a['id']])->fetchColumn() >= 2) {
                 fail(t('e_pending'));
             }
             $up = save_upload((string)($in['data'] ?? ''), 'receipts', 6 * 1048576, ['jpg', 'png', 'webp', 'pdf']);
@@ -311,33 +340,36 @@ try {
                 @unlink($up['path']);
                 fail(t('e_dup_receipt'));
             }
-            q('INSERT INTO payments (athlete_id, user_id, kind, shifts_count, amount, file, file_hash) VALUES (?,?,?,?,?,?,?)', [$a['id'], $U['id'], $kind, max(1, $n), $amount, $up['name'], $up['hash']]);
+            q("INSERT INTO payments (athlete_id, user_id, kind, shifts_count, amount, file, file_hash) VALUES (?,?,'topup',?,?,?,?)", [$a['id'], $U['id'], (int)$a['shifts_count'], $amount, $up['name'], $up['hash']]);
             $pid = (int)db()->lastInsertId();
-            if ($kind === 'card') {
-                q('INSERT INTO card_orders (athlete_id, payment_id) VALUES (?, ?)', [$a['id'], $pid]);
-            }
-            // Xodimlarga chek rasmi va tasdiqlash tugmalari
-            $cap = t('n_new_payment', ['name' => e(athlete_full($a)), 'code' => e($a['code']), 'sum' => money($amount), 'kind' => $kind === 'card' ? 'Plastik karta' : $n . ' smen'], 'uz');
+            // Trenerlarga chek rasmi va tasdiqlash tugmalari
+            $cap = t('n_new_payment', ['name' => e(athlete_full($a)), 'code' => e($a['code']), 'sum' => money($amount), 'kind' => t('topup', [], 'uz')], 'uz');
             $kb = json_encode(['inline_keyboard' => [[['text' => '✅ Tasdiqlash', 'callback_data' => 'pay:ok:' . $pid], ['text' => '❌ Rad etish', 'callback_data' => 'pay:no:' . $pid]]]]);
-            foreach (q("SELECT * FROM users WHERE is_blocked = 0 AND role IN ('coach','owner','admin')")->fetchAll() as $s) {
-                if (can($s, 'payments')) {
-                    $file = new CURLFile($up['path']);
-                    tg($up['ext'] === 'pdf' ? 'sendDocument' : 'sendPhoto', ['chat_id' => (int)$s['tg_id'], ($up['ext'] === 'pdf' ? 'document' : 'photo') => $file, 'caption' => $cap, 'parse_mode' => 'HTML', 'reply_markup' => $kb]);
-                }
+            foreach (staff_users('coach') as $s) {
+                tg($up['ext'] === 'pdf' ? 'sendDocument' : 'sendPhoto', ['chat_id' => (int)$s['tg_id'], ($up['ext'] === 'pdf' ? 'document' : 'photo') => new CURLFile($up['path']), 'caption' => $cap, 'parse_mode' => 'HTML', 'reply_markup' => $kb]);
             }
             log_action($U, "Chek yukladi: " . athlete_full($a) . ', ' . money($amount));
             json_out(['ok' => true]);
 
-        case 'own_link':
+        case 'card_order':
             $a = athlete_owned($U, i_in('athlete_id'));
             if (!$a) {
                 fail(t('e_not_found'));
             }
-            json_out(['ok' => true, 'link' => 'https://t.me/' . cfg('bot.username') . '?start=own_' . $a['id'] . '_' . card_sign((int)$a['id'])]);
+            card_order($U, $a);
+            json_out(['ok' => true, 'balance' => (int)athlete_get((int)$a['id'])['balance']]);
+
+        case 'bar_order':
+            $a = athlete_owned($U, i_in('athlete_id'));
+            if (!$a) {
+                fail(t('e_not_found'));
+            }
+            $r = bar_buy($U, $a, i_in('product_id'), max(1, i_in('qty')), false);
+            json_out(['ok' => true, 'balance' => $r['balance']]);
 
         case 'coaches':
             need_feature('coaches');
-            $list = q("SELECT first_name, last_name, username, bio, role FROM users WHERE role IN ('coach','owner') AND is_blocked = 0 ORDER BY role DESC, first_name")->fetchAll();
+            $list = q("SELECT first_name, last_name, username, bio, role FROM users WHERE role = 'coach' AND is_blocked = 0 ORDER BY first_name")->fetchAll();
             json_out(['ok' => true, 'coaches' => array_map(fn($c) => ['name' => trim($c['first_name'] . ' ' . $c['last_name']), 'bio' => $c['bio'], 'role' => $c['role']], $list)]);
 
         case 'rating':
@@ -345,11 +377,6 @@ try {
             $list = q("SELECT a.id, a.last_name, a.first_name, a.photo, COUNT(t.id) n FROM athletes a JOIN attendance t ON t.athlete_id = a.id AND t.day >= DATE_FORMAT(CURDATE(), '%Y-%m-01')
                        WHERE a.status = 'active' GROUP BY a.id ORDER BY n DESC, a.last_name LIMIT 10")->fetchAll();
             json_out(['ok' => true, 'rating' => array_map(fn($r) => ['id' => (int)$r['id'], 'name' => $r['last_name'] . ' ' . mb_substr($r['first_name'], 0, 1) . '.', 'photo' => photo_url($r['photo']), 'n' => (int)$r['n']], $list)]);
-
-        case 'set_bio':
-            need('coach');
-            q('UPDATE users SET bio = ? WHERE id = ?', [s_in('bio', 500) ?: null, $U['id']]);
-            json_out(['ok' => true]);
 
         // ===================== Trener / zal egasi =====================
         case 'dash':
@@ -455,7 +482,7 @@ try {
             }
             $list = q("SELECT a.* FROM athletes a WHERE $where ORDER BY a.last_name, a.first_name LIMIT 500", $args)->fetchAll();
             json_out(['ok' => true, 'list' => array_map(fn($a) => ['id' => (int)$a['id'], 'code' => $a['code'], 'name' => athlete_full($a), 'photo' => photo_url($a['photo']),
-                'paid' => athlete_is_paid($a), 'paid_until' => $a['paid_until'], 'shifts_count' => (int)$a['shifts_count']], $list)]);
+                'paid' => athlete_is_paid($a), 'paid_until' => $a['paid_until'], 'shifts_count' => (int)$a['shifts_count'], 'balance' => (int)$a['balance']], $list)]);
 
         case 'athlete':
             need('coach');
@@ -465,11 +492,32 @@ try {
             }
             $sum = athlete_summary($a, true);
             unset($sum['qr']);
-            $p = row('SELECT first_name, last_name, username, tg_id FROM users WHERE id = ?', [$a['parent_user_id']]);
-            $sum['account'] = $p ? trim($p['first_name'] . ' ' . $p['last_name']) . ($p['username'] ? ' @' . $p['username'] : '') : null;
+            $sum['linked'] = array_map(fn($u) => ['name' => trim($u['first_name'] . ' ' . $u['last_name']) . ($u['username'] ? ' @' . $u['username'] : ''), 'relation' => $u['relation'], 'blocked' => (bool)$u['is_blocked']], athlete_linked_users((int)$a['id']));
             $sum['visits'] = array_map(fn($r) => ['day' => $r['day'], 'in' => date('H:i', strtotime($r['check_in'])), 'out' => $r['check_out'] ? date('H:i', strtotime($r['check_out'])) : null],
                 q('SELECT * FROM attendance WHERE athlete_id = ? ORDER BY day DESC LIMIT 20', [$a['id']])->fetchAll());
-            $sum['payments'] = can($U, 'payments') ? q('SELECT id, kind, amount, status, created_at FROM payments WHERE athlete_id = ? ORDER BY id DESC LIMIT 10', [$a['id']])->fetchAll() : [];
+            // Tahlil: jami kelishlar, oxirgi 30 kun, rejadagi mashg'ulotlarga nisbatan davomat foizi
+            $planned = 0;
+            $shiftsA = athlete_shift_rows((int)$a['id']);
+            $daysSince = (int)(new DateTime(substr((string)$a['created_at'], 0, 10)))->diff(new DateTime('today'))->days;
+            for ($i = 0; $i < min(30, $daysSince + 1); $i++) {
+                $wd = (int)date('N', strtotime("-$i day"));
+                foreach ($shiftsA as $sh) {
+                    if (shift_has_day($sh, $wd)) {
+                        $planned++;
+                        break;
+                    }
+                }
+            }
+            $came30 = (int)q('SELECT COUNT(DISTINCT day) FROM attendance WHERE athlete_id = ? AND day > DATE_SUB(CURDATE(), INTERVAL 30 DAY)', [$a['id']])->fetchColumn();
+            $sum['stats'] = [
+                'total' => (int)q('SELECT COUNT(*) FROM attendance WHERE athlete_id = ?', [$a['id']])->fetchColumn(),
+                'came30' => $came30, 'rate30' => $planned ? min(100, (int)round($came30 / $planned * 100)) : null,
+                'last' => q('SELECT MAX(day) FROM attendance WHERE athlete_id = ?', [$a['id']])->fetchColumn() ?: null,
+                'since' => substr((string)$a['created_at'], 0, 10),
+                'spent_bar' => (int)q("SELECT COALESCE(SUM(amount),0) FROM bar_orders WHERE athlete_id = ? AND status <> 'cancelled'", [$a['id']])->fetchColumn(),
+                'paid_total' => (int)q("SELECT COALESCE(SUM(amount),0) FROM transactions WHERE athlete_id = ? AND type IN ('topup','cash')", [$a['id']])->fetchColumn(),
+            ];
+            $sum['tx'] = can($U, 'payments') ? q('SELECT amount, type, note, balance_after, created_at FROM transactions WHERE athlete_id = ? ORDER BY id DESC LIMIT 15', [$a['id']])->fetchAll() : [];
             json_out(['ok' => true, 'athlete' => $sum]);
 
         case 'qr_reissue':
@@ -482,8 +530,32 @@ try {
             log_action($U, 'QR qayta chiqarildi (eskisi bekor): ' . athlete_full($a));
             json_out(['ok' => true]);
 
+        case 'link_create':
+            // Telegramga ulash havolasi: ota-ona, ikkinchi ota-ona yoki sportchining o'zi
+            need('coach');
+            $a = athlete_get(i_in('id'));
+            $rel = s_in('relation', 16);
+            if (!$a || !in_array($rel, ['parent', 'parent2', 'self'], true)) {
+                fail(t('e_not_found'));
+            }
+            json_out(['ok' => true, 'link' => link_create((int)$a['id'], $rel, $U)]);
+
+        case 'unlink':
+            need('admin');
+            q('DELETE FROM athlete_users WHERE athlete_id = ? AND relation = ?', [i_in('id'), s_in('relation', 16)]);
+            log_action($U, 'Telegram uzildi: #' . i_in('id') . ' ' . s_in('relation', 16));
+            json_out(['ok' => true]);
+
+        case 'cash':
+            need_perm('payments');
+            json_out(['ok' => true, 'balance' => balance_cash($U, i_in('id'), i_in('amount'), s_in('note', 120))]);
+
+        case 'adjust':
+            need('admin');
+            json_out(['ok' => true, 'balance' => balance_adjust($U, i_in('id'), i_in('amount'), s_in('note', 120))]);
+
         case 'athlete_archive':
-            need('owner');
+            need('admin');
             $a = athlete_get(i_in('id'));
             if (!$a) {
                 fail(t('e_not_found'));
@@ -494,7 +566,7 @@ try {
             json_out(['ok' => true]);
 
         case 'card_link':
-            need('coach');
+            need('admin');
             need_feature('plastic_card');
             $id = i_in('id');
             if (!athlete_get($id)) {
@@ -503,12 +575,12 @@ try {
             json_out(['ok' => true, 'url' => base_dir() . '/card/?id=' . $id . '&s=' . card_sign($id)]);
 
         case 'card_orders':
-            need('coach');
-            $list = q("SELECT c.id, c.status, c.created_at, a.id athlete_id, a.last_name, a.first_name, a.code FROM card_orders c JOIN athletes a ON a.id = c.athlete_id WHERE c.status IN ('pending','paid') ORDER BY c.id DESC LIMIT 100")->fetchAll();
+            need('admin');
+            $list = q("SELECT c.id, c.status, c.created_at, a.id athlete_id, a.last_name, a.first_name, a.code FROM card_orders c JOIN athletes a ON a.id = c.athlete_id WHERE c.status = 'paid' ORDER BY c.id DESC LIMIT 100")->fetchAll();
             json_out(['ok' => true, 'list' => $list]);
 
         case 'card_order_done':
-            need('coach');
+            need('admin');
             q("UPDATE card_orders SET status = 'printed' WHERE id = ? AND status = 'paid'", [i_in('id')]);
             json_out(['ok' => true]);
 
@@ -522,7 +594,7 @@ try {
 
         case 'pay_review':
             need_perm('payments');
-            payment_review($U, i_in('id'), !empty($in['ok']), s_in('reason', 255));
+            payment_review($U, i_in('id'), !empty($in['ok']), s_in('reason', 255), i_in('amount'));
             json_out(['ok' => true]);
 
         case 'debtors':
@@ -532,7 +604,7 @@ try {
             json_out(['ok' => true, 'list' => array_map(fn($a) => ['id' => (int)$a['id'], 'name' => athlete_full($a), 'paid_until' => $a['paid_until']], $list)]);
 
         case 'shift_save':
-            need_perm('shifts');
+            need('admin');
             $id = i_in('id');
             $days = array_values(array_unique(array_filter(array_map('intval', (array)($in['days'] ?? [])), fn($d) => $d >= 1 && $d <= 7)));
             sort($days);
@@ -558,7 +630,7 @@ try {
             json_out(['ok' => true]);
 
         case 'shift_delete':
-            need_perm('shifts');
+            need('admin');
             q('UPDATE shifts SET active = 0 WHERE id = ?', [i_in('id')]);
             q('DELETE FROM athlete_shifts WHERE shift_id = ?', [i_in('id')]);
             log_action($U, 'Smen o\'chirildi #' . i_in('id'));
@@ -580,8 +652,13 @@ try {
             log_action($U, "Mashg'ulot bekor: " . $s['name']);
             json_out(['ok' => true, 'n' => $n]);
 
+        case 'gym_info':
+            need('admin');
+            json_out(['ok' => true, 'card_number' => setting('card_number'), 'card_holder' => setting('card_holder'), 'checkout_mode' => setting('checkout_mode'),
+                'checkout_hours' => setting('checkout_hours'), 'remind_before_min' => setting('remind_before_min')]);
+
         case 'gym_save':
-            need_perm('shifts');
+            need('admin');
             $map = ['price_1' => 'int', 'price_2' => 'int', 'price_3' => 'int', 'card_price' => 'int', 'card_number' => 'card', 'card_holder' => 's80',
                 'checkout_mode' => 'mode', 'checkout_hours' => 'int', 'remind_before_min' => 'int', 'rules' => 's2000', 'items_catalog' => 's2000'];
             foreach ($map as $k => $type) {
@@ -666,7 +743,7 @@ try {
             }
             $sid = i_in('shift_id');
             $targets = $sid
-                ? q("SELECT DISTINCT us.tg_id FROM athlete_shifts x JOIN athletes a ON a.id = x.athlete_id AND a.status = 'active' JOIN users us ON us.id IN (a.parent_user_id, a.own_user_id) AND us.is_blocked = 0 WHERE x.shift_id = ?", [$sid])->fetchAll(PDO::FETCH_COLUMN)
+                ? q("SELECT DISTINCT us.tg_id FROM athlete_shifts x JOIN athletes a ON a.id = x.athlete_id AND a.status = 'active' JOIN athlete_users l ON l.athlete_id = a.id JOIN users us ON us.id = l.user_id AND us.is_blocked = 0 WHERE x.shift_id = ?", [$sid])->fetchAll(PDO::FETCH_COLUMN)
                 : q('SELECT tg_id FROM users WHERE is_blocked = 0')->fetchAll(PDO::FETCH_COLUMN);
             @set_time_limit(0);
             $sent = 0;
@@ -678,6 +755,106 @@ try {
             }
             log_action($U, "Ommaviy xabar (ilova): {$sent} ta");
             json_out(['ok' => true, 'n' => $sent]);
+
+        // ===================== Bar (trener) =====================
+        case 'bar':
+            need('coach');
+            need_feature('bar');
+            json_out(['ok' => true,
+                'products' => array_map(fn($p) => ['id' => (int)$p['id'], 'name' => $p['name'], 'price' => (int)$p['price'], 'stock' => $p['stock'] === null ? null : (int)$p['stock'], 'active' => (bool)$p['active']], products_list(role_at_least($U, 'admin'))),
+                'pending' => q("SELECT o.id, o.name, o.qty, o.amount, o.created_at, a.id athlete_id, a.last_name, a.first_name, a.photo FROM bar_orders o JOIN athletes a ON a.id = o.athlete_id WHERE o.status = 'pending' ORDER BY o.id")->fetchAll(),
+                'today' => (int)q("SELECT COALESCE(SUM(amount),0) FROM bar_orders WHERE status = 'given' AND DATE(created_at) = CURDATE()")->fetchColumn(),
+                'recent' => q("SELECT o.name, o.qty, o.amount, o.status, o.created_at, a.last_name, a.first_name FROM bar_orders o JOIN athletes a ON a.id = o.athlete_id ORDER BY o.id DESC LIMIT 15")->fetchAll(),
+            ]);
+
+        case 'bar_sell':
+            need('coach');
+            $a = athlete_get(i_in('athlete_id'));
+            if (!$a || $a['status'] !== 'active') {
+                fail(t('e_not_found'));
+            }
+            $r = bar_buy($U, $a, i_in('product_id'), max(1, i_in('qty')), true);
+            json_out(['ok' => true, 'balance' => $r['balance']]);
+
+        case 'bar_handle':
+            need('coach');
+            bar_handle($U, i_in('id'), !empty($in['give']));
+            json_out(['ok' => true]);
+
+        case 'product_save':
+            need('admin');
+            $name = s_in('name', 80);
+            $price = i_in('price');
+            $stock = ($in['stock'] ?? '') === '' || $in['stock'] === null ? null : max(0, (int)$in['stock']);
+            if ($name === '' || $price <= 0) {
+                fail(t('e_product'));
+            }
+            if (i_in('id')) {
+                q('UPDATE products SET name = ?, price = ?, stock = ?, active = ? WHERE id = ?', [$name, $price, $stock, empty($in['inactive']) ? 1 : 0, i_in('id')]);
+            } else {
+                q('INSERT INTO products (name, price, stock) VALUES (?, ?, ?)', [$name, $price, $stock]);
+            }
+            log_action($U, 'Bar mahsuloti: ' . $name);
+            json_out(['ok' => true]);
+
+        case 'product_delete':
+            need('admin');
+            q('UPDATE products SET active = 0 WHERE id = ?', [i_in('id')]);
+            json_out(['ok' => true]);
+
+        // ===================== Rejali xabarlar (admin) =====================
+        case 'sched_list':
+            need('admin');
+            json_out(['ok' => true, 'list' => q('SELECT * FROM scheduled_msgs ORDER BY active DESC, time')->fetchAll(),
+                'cron_last' => (int)setting('cron_last_run'), 'cron_cmd' => 'php ' . ROOT . '/cron.php', 'cron_url' => base_dir() . '/cron.php?key=' . cron_key(), 'now' => date('H:i')]);
+
+        case 'sched_save':
+            need('admin');
+            $text = trim((string)($in['text'] ?? ''));
+            $kind = in_array($in['kind'] ?? '', ['once', 'daily', 'weekly'], true) ? $in['kind'] : 'weekly';
+            $time = s_in('time', 5);
+            $target = s_in('target', 32);
+            $days = array_values(array_unique(array_filter(array_map('intval', (array)($in['days'] ?? [])), fn($d) => $d >= 1 && $d <= 7)));
+            sort($days);
+            $date = s_in('run_date', 10);
+            if ($text === '' || mb_strlen($text) > 3500 || !preg_match('~^([01]\d|2[0-3]):[0-5]\d$~', $time)
+                || (!in_array($target, SCHED_TARGETS, true) && !preg_match('~^shift:\d+$~', $target))
+                || ($kind === 'weekly' && !$days) || ($kind === 'once' && !valid_date($date))) {
+                fail(t('e_sched'));
+            }
+            $vals = [$text, $target, $kind, implode(',', $days ?: [1, 2, 3, 4, 5, 6, 7]), $time, $kind === 'once' ? $date : null];
+            if (i_in('id')) {
+                q('UPDATE scheduled_msgs SET text = ?, target = ?, kind = ?, days = ?, time = ?, run_date = ?, active = 1, last_sent = IF(kind = \'once\', NULL, last_sent) WHERE id = ?', array_merge($vals, [i_in('id')]));
+            } else {
+                q('INSERT INTO scheduled_msgs (text, target, kind, days, time, run_date, created_by) VALUES (?,?,?,?,?,?,?)', array_merge($vals, [$U['id']]));
+            }
+            log_action($U, 'Rejali xabar saqlandi');
+            json_out(['ok' => true]);
+
+        case 'sched_toggle':
+            need('admin');
+            q('UPDATE scheduled_msgs SET active = ? WHERE id = ?', [empty($in['on']) ? 0 : 1, i_in('id')]);
+            json_out(['ok' => true]);
+
+        case 'sched_delete':
+            need('admin');
+            q('DELETE FROM scheduled_msgs WHERE id = ?', [i_in('id')]);
+            json_out(['ok' => true]);
+
+        case 'sched_test':
+            // Xabarni avval o'ziga sinab ko'rish
+            need('admin');
+            $text = trim((string)($in['text'] ?? ''));
+            if ($text === '') {
+                fail(t('e_sched'));
+            }
+            tg_send((int)$U['tg_id'], e($text));
+            json_out(['ok' => true]);
+
+        case 'cron_run':
+            need('admin');
+            @set_time_limit(120);
+            json_out(['ok' => true, 'res' => cron_run(true)]);
 
         // ===================== Tizim admini =====================
         case 'features':
@@ -714,15 +891,14 @@ try {
             json_out(['ok' => true]);
 
         case 'staff':
-            need('owner');
-            $list = q("SELECT id, first_name, last_name, username, role, bio FROM users WHERE role IN ('coach','owner','admin') ORDER BY FIELD(role,'admin','owner','coach'), first_name")->fetchAll();
-            json_out(['ok' => true, 'list' => $list, 'coach_perms' => json_decode(setting('coach_perms'), true)]);
+            need('admin');
+            $list = q("SELECT id, first_name, last_name, username, role FROM users WHERE role IN ('coach','admin') ORDER BY FIELD(role,'admin','coach'), first_name")->fetchAll();
+            json_out(['ok' => true, 'list' => $list]);
 
         case 'invite':
-            need('owner');
+            need('admin');
             $role = s_in('role', 16);
-            $allowed = $U['role'] === 'admin' ? ['coach', 'owner', 'admin'] : ['coach'];
-            if (!in_array($role, $allowed, true)) {
+            if (!in_array($role, ['coach', 'admin'], true)) {
                 fail(t('e_denied'));
             }
             $code = rand_token(8);
@@ -730,30 +906,32 @@ try {
             json_out(['ok' => true, 'link' => 'https://t.me/' . cfg('bot.username') . '?start=inv_' . $code]);
 
         case 'role_set':
-            need('owner');
+            need('admin');
             $target = row('SELECT * FROM users WHERE id = ?', [i_in('user_id')]);
             $role = s_in('role', 16);
             if (!$target || !isset(ROLE_RANK[$role]) || (int)$target['id'] === (int)$U['id']) {
                 fail(t('e_denied'));
             }
-            // Zal egasi faqat trenerlarni boshqaradi; tizim admini hammani
-            if ($U['role'] !== 'admin' && (ROLE_RANK[$target['role']] >= ROLE_RANK['owner'] || ROLE_RANK[$role] >= ROLE_RANK['owner'])) {
-                fail(t('e_denied'));
+            if (in_array((int)$target['tg_id'], array_map('intval', (array)cfg('bot.admin_ids', [])), true)) {
+                fail(t('e_main_admin'));
             }
             q('UPDATE users SET role = ? WHERE id = ?', [$role, $target['id']]);
             log_action($U, user_name($target) . ' roli: ' . $role);
             json_out(['ok' => true]);
 
-        case 'coach_perms':
-            need('owner');
-            $p = ['payments' => !empty($in['payments']), 'shifts' => !empty($in['shifts']), 'broadcast' => !empty($in['broadcast'])];
-            setting_set('coach_perms', json_encode($p));
-            json_out(['ok' => true]);
+        case 'mcp_info':
+            need('admin');
+            if (!empty($in['regen'])) {
+                setting_set('mcp_key', rand_token(20));
+                log_action($U, 'MCP kaliti almashtirildi');
+            }
+            json_out(['ok' => true, 'url' => base_dir() . '/mcp.php?key=' . setting('mcp_key'), 'on' => feature_on('mcp')]);
 
         case 'health':
             need('admin');
             $c = health_checks();
             json_out(['ok' => true, 'checks' => $c, 'summary' => health_summary($c), 'backups' => array_slice(backups_list(), 0, 8), 'safe_mode' => setting('safe_mode') === '1',
+                'mcp_url' => base_dir() . '/mcp.php?key=' . setting('mcp_key'),
                 'log' => q('SELECT who, action, created_at FROM activity_log ORDER BY id DESC LIMIT 30')->fetchAll()]);
 
         case 'fix':

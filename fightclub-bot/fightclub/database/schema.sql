@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS athletes (
   id INT AUTO_INCREMENT PRIMARY KEY,
   code VARCHAR(16) NULL UNIQUE,
-  parent_user_id INT NOT NULL,
+  parent_user_id INT NULL,
   own_user_id INT NULL,
   last_name VARCHAR(64) NOT NULL,
   first_name VARCHAR(64) NOT NULL,
@@ -56,6 +56,7 @@ CREATE TABLE IF NOT EXISTS athletes (
   level VARCHAR(16) NULL,
   shifts_count TINYINT NOT NULL DEFAULT 1,
   paid_until DATE NULL,
+  balance INT NOT NULL DEFAULT 0,
   qr_token VARCHAR(48) NOT NULL UNIQUE,
   status VARCHAR(16) NOT NULL DEFAULT 'active',
   consent_at DATETIME NULL,
@@ -149,5 +150,74 @@ CREATE TABLE IF NOT EXISTS invites (
   role VARCHAR(16) NOT NULL,
   created_by INT NULL,
   used_by INT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS athlete_users (
+  athlete_id INT NOT NULL,
+  user_id INT NOT NULL,
+  relation VARCHAR(16) NOT NULL DEFAULT 'parent',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (athlete_id, user_id),
+  INDEX (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS link_tokens (
+  token CHAR(16) PRIMARY KEY,
+  athlete_id INT NOT NULL,
+  relation VARCHAR(16) NOT NULL,
+  created_by INT NULL,
+  used_by INT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  athlete_id INT NOT NULL,
+  amount INT NOT NULL,
+  type VARCHAR(16) NOT NULL,
+  note VARCHAR(255) NULL,
+  ref_id INT NULL,
+  by_user INT NULL,
+  balance_after INT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX (athlete_id), INDEX (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS products (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(80) NOT NULL,
+  price INT NOT NULL,
+  stock INT NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  sort INT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS bar_orders (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  athlete_id INT NOT NULL,
+  product_id INT NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  qty INT NOT NULL DEFAULT 1,
+  amount INT NOT NULL,
+  status VARCHAR(16) NOT NULL DEFAULT 'pending',
+  by_user INT NULL,
+  handled_by INT NULL,
+  handled_at DATETIME NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  INDEX (status), INDEX (athlete_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS scheduled_msgs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  text TEXT NOT NULL,
+  target VARCHAR(32) NOT NULL DEFAULT 'all',
+  kind VARCHAR(8) NOT NULL DEFAULT 'weekly',
+  days VARCHAR(20) NOT NULL DEFAULT '1,2,3,4,5,6,7',
+  time CHAR(5) NOT NULL DEFAULT '09:00',
+  run_date DATE NULL,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  last_sent DATE NULL,
+  created_by INT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

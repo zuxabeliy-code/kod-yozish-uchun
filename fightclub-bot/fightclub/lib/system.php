@@ -3,8 +3,9 @@ declare(strict_types=1);
 
 // ===== Tizim holati, avtomatik tuzatish, zaxira va cron =====
 
-const APP_TABLES = ['admins', 'settings', 'features', 'users', 'athletes', 'shifts', 'athlete_shifts', 'payments', 'attendance', 'day_plans', 'card_orders', 'notif_sent', 'activity_log', 'invites'];
-const APP_DIRS = ['storage/logs', 'storage/backups', 'storage/cache', 'uploads/photos', 'uploads/receipts'];
+const APP_TABLES = ['admins', 'settings', 'features', 'users', 'athletes', 'shifts', 'athlete_shifts', 'payments', 'attendance', 'day_plans', 'card_orders', 'notif_sent', 'activity_log', 'invites',
+    'athlete_users', 'link_tokens', 'transactions', 'products', 'bar_orders', 'scheduled_msgs'];
+const APP_DIRS = ['storage/logs', 'storage/backups', 'storage/cache', 'storage/code_backups', 'uploads/photos', 'uploads/receipts'];
 
 // Har bir tekshiruv: key, nomi, holat (ok | warn | fail), izoh, tuzatsa bo'ladimi
 function health_checks(): array
@@ -194,6 +195,52 @@ function schema_apply(): void
     settings_all(true);
 }
 
+function column_exists(string $table, string $col): bool
+{
+    return (bool)row('SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [$table, $col]);
+}
+
+// Eski versiyadan yangisiga o'tish. Takror ishga tushsa ham zarar qilmaydi.
+function db_migrate(): void
+{
+    $lock = ROOT . '/storage/cache/migrate.lock';
+    @mkdir(dirname($lock), 0755, true);
+    $fh = @fopen($lock, 'c');
+    if (!$fh || !flock($fh, LOCK_EX | LOCK_NB)) {
+        return;
+    }
+    $from = (int)setting('schema_version');
+    if ($from >= 1 && $from < DB_VERSION) {
+        try {
+            backup_create('yangilashdan-oldin');
+        } catch (Throwable $ex) {
+            log_msg('migrate', 'zaxira: ' . $ex->getMessage());
+        }
+    }
+    schema_apply();
+    if (!column_exists('athletes', 'balance')) {
+        db()->exec('ALTER TABLE athletes ADD COLUMN balance INT NOT NULL DEFAULT 0 AFTER paid_until');
+    }
+    db()->exec('ALTER TABLE athletes MODIFY parent_user_id INT NULL');
+    // v1: ota-ona va o'z akkaunti endi athlete_users jadvalida
+    db()->exec("INSERT IGNORE INTO athlete_users (athlete_id, user_id, relation) SELECT id, parent_user_id, 'parent' FROM athletes WHERE parent_user_id IS NOT NULL");
+    db()->exec("INSERT IGNORE INTO athlete_users (athlete_id, user_id, relation) SELECT id, own_user_id, 'self' FROM athletes WHERE own_user_id IS NOT NULL");
+    // v1: zal egasi va trener endi bitta rol
+    db()->exec("UPDATE users SET role = 'coach' WHERE role = 'owner'");
+    db()->exec("UPDATE invites SET role = 'coach' WHERE role = 'owner'");
+    db()->exec("DELETE FROM settings WHERE k = 'coach_perms'");
+    if (setting('mcp_key') === '') {
+        setting_set('mcp_key', rand_token(20));
+    }
+    setting_set('schema_version', (string)DB_VERSION);
+    // Menyu tugmasi (ilova) qayta o'rnatiladi
+    if (cfg('bot.token')) {
+        tg('setChatMenuButton', ['menu_button' => ['type' => 'web_app', 'text' => 'Ilova', 'web_app' => ['url' => app_url()]]]);
+    }
+    log_action(null, 'Baza yangilandi: v' . $from . ' → v' . DB_VERSION);
+    flock($fh, LOCK_UN);
+}
+
 function log_rotate(bool $force = false): void
 {
     foreach (glob(ROOT . '/storage/logs/*.log') ?: [] as $f) {
@@ -338,7 +385,9 @@ function cron_run(bool $force = false): array
     $tasks = [
         'auto_checkout' => 'cron_auto_checkout',
         'reminders' => 'cron_reminders',
+        'vznos' => 'cron_vznos',
         'payments_due' => 'cron_payment_due',
+        'scheduled' => 'cron_scheduled',
         'birthday' => 'cron_birthday',
         'churn' => 'cron_churn',
         'backup' => 'cron_backup',
@@ -420,20 +469,109 @@ function cron_reminders(): int
     return $n;
 }
 
-// Abonement tugashidan 3 kun oldin va tugagan kuni
+// Abonement tugagan va balansda pul bor sportchilardan vznos yechiladi
+function cron_vznos(): int
+{
+    if (!feature_on('auto_vznos')) {
+        return 0;
+    }
+    $n = 0;
+    foreach (q("SELECT id FROM athletes WHERE status = 'active' AND (paid_until IS NULL OR paid_until < CURDATE()) AND balance > 0")->fetchAll(PDO::FETCH_COLUMN) as $id) {
+        if (charge_vznos((int)$id)) {
+            $n++;
+        }
+    }
+    return $n;
+}
+
+// Balans yetmasa: tugashidan 3 kun oldin va tugagach (kuniga bir marta) eslatma
 function cron_payment_due(): int
 {
     if (!feature_on('reminders') || (int)date('G') < 10) {
         return 0;
     }
     $n = 0;
-    foreach (q("SELECT * FROM athletes WHERE status = 'active' AND paid_until IN (DATE_ADD(CURDATE(), INTERVAL 3 DAY), CURDATE())")->fetchAll() as $a) {
-        if (notif_once('due:' . $a['id'] . ':' . $a['paid_until'] . ':' . date('Ymd'))) {
-            notify_athlete($a, $a['paid_until'] === date('Y-m-d') ? 'n_due_today' : 'n_due_soon', ['date' => date('d.m.Y', strtotime($a['paid_until']))]);
+    $rows = q("SELECT * FROM athletes WHERE status = 'active' AND paid_until IS NOT NULL
+               AND paid_until BETWEEN DATE_SUB(CURDATE(), INTERVAL 7 DAY) AND DATE_ADD(CURDATE(), INTERVAL 3 DAY)")->fetchAll();
+    foreach ($rows as $a) {
+        $price = price_for((int)$a['shifts_count']);
+        if ((int)$a['balance'] >= $price) {
+            continue; // pul yetadi, vaqti kelganda o'zi yechiladi
+        }
+        $need = money($price - (int)$a['balance']);
+        $expired = $a['paid_until'] < date('Y-m-d');
+        $soon = $a['paid_until'] === date('Y-m-d', strtotime('+3 days')) || $a['paid_until'] === date('Y-m-d');
+        if (($expired || $soon) && notif_once('due:' . $a['id'] . ':' . date('Ymd'))) {
+            notify_athlete($a, $expired ? 'n_due_expired' : 'n_due_soon', ['date' => date('d.m.Y', strtotime($a['paid_until'])), 'need' => $need]);
             $n++;
         }
     }
     return $n;
+}
+
+// ===== Rejali xabarlar =====
+const SCHED_TARGETS = ['all', 'athletes', 'debtors', 'staff'];
+
+function sched_recipients(string $target): array
+{
+    if ($target === 'staff') {
+        return array_map(fn($u) => (int)$u['tg_id'], staff_users('coach'));
+    }
+    if ($target === 'all') {
+        return array_map('intval', q('SELECT tg_id FROM users WHERE is_blocked = 0')->fetchAll(PDO::FETCH_COLUMN));
+    }
+    $where = "a.status = 'active'";
+    $args = [];
+    if ($target === 'debtors') {
+        $where .= ' AND (a.paid_until IS NULL OR a.paid_until < CURDATE())';
+    } elseif (preg_match('~^shift:(\d+)$~', $target, $m)) {
+        $where .= ' AND EXISTS (SELECT 1 FROM athlete_shifts x WHERE x.athlete_id = a.id AND x.shift_id = ?)';
+        $args[] = (int)$m[1];
+    }
+    return array_map('intval', q("SELECT DISTINCT u.tg_id FROM athletes a JOIN athlete_users l ON l.athlete_id = a.id JOIN users u ON u.id = l.user_id AND u.is_blocked = 0 WHERE $where", $args)->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function sched_due(array $m): bool
+{
+    $now = date('H:i');
+    $today = date('Y-m-d');
+    if (!$m['active'] || $m['time'] > $now || $m['last_sent'] === $today) {
+        return false;
+    }
+    if ($m['kind'] === 'once') {
+        return $m['run_date'] !== null && $m['run_date'] <= $today && $m['last_sent'] === null;
+    }
+    if ($m['kind'] === 'weekly') {
+        return in_array((string)weekday_today(), explode(',', (string)$m['days']), true);
+    }
+    return true; // daily
+}
+
+function cron_scheduled(): int
+{
+    if (!feature_on('scheduled')) {
+        return 0;
+    }
+    $sent = 0;
+    foreach (q('SELECT * FROM scheduled_msgs WHERE active = 1')->fetchAll() as $m) {
+        if (!sched_due($m)) {
+            continue;
+        }
+        // Avval belgilaymiz: cron ikki marta ishlasa ham takror yuborilmaydi
+        $st = q('UPDATE scheduled_msgs SET last_sent = CURDATE(), active = IF(kind = \'once\', 0, active) WHERE id = ? AND (last_sent IS NULL OR last_sent <> CURDATE())', [$m['id']]);
+        if ($st->rowCount() !== 1) {
+            continue;
+        }
+        @set_time_limit(0);
+        foreach (sched_recipients((string)$m['target']) as $tgId) {
+            if (tg_send($tgId, e((string)$m['text']))) {
+                $sent++;
+            }
+            usleep(40000);
+        }
+        log_action(null, 'Rejali xabar #' . $m['id'] . ' yuborildi');
+    }
+    return $sent;
 }
 
 function cron_birthday(): int

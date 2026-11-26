@@ -112,7 +112,8 @@ if (!$installed && $checksOk && $_SERVER['REQUEST_METHOD'] === 'POST') {
             require ROOT . '/lib/helpers.php';
             require ROOT . '/lib/core.php';
             $set = ['brand_name' => clip($v['app_name'], 40) ?: 'FIGHT CLUB', 'brand_sub' => clip($v['app_sub'], 40),
-                'card_number' => preg_replace('~\D~', '', $v['card_number']), 'card_holder' => clip($v['card_holder'], 80)] + DEFAULT_SETTINGS;
+                'card_number' => preg_replace('~\D~', '', $v['card_number']), 'card_holder' => clip($v['card_holder'], 80),
+                'schema_version' => (string)DB_VERSION, 'mcp_key' => bin2hex(random_bytes(20))] + DEFAULT_SETTINGS;
             $ins = $pdo->prepare('INSERT INTO settings (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = v');
             foreach ($set as $k => $val) {
                 $ins->execute([$k, (string)$val]);

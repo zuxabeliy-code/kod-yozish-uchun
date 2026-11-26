@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-define('ROOT', __DIR__);
-define('CONFIG_FILE', ROOT . '/config/config.php');
+defined('ROOT') || define('ROOT', __DIR__);
+defined('CONFIG_FILE') || define('CONFIG_FILE', ROOT . '/config/config.php');
 
 if (!is_file(CONFIG_FILE)) {
     if (PHP_SAPI !== 'cli') {
@@ -24,3 +24,13 @@ require ROOT . '/lib/tg.php';
 require ROOT . '/lib/i18n.php';
 require ROOT . '/lib/core.php';
 require ROOT . '/lib/system.php';
+require ROOT . '/lib/money.php';
+
+// Yangi versiya yuklangan bo'lsa, baza avtomatik yangilanadi
+try {
+    if ((int)setting('schema_version') < DB_VERSION) {
+        db_migrate();
+    }
+} catch (Throwable $ex) {
+    log_msg('migrate', $ex->getMessage());
+}

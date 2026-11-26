@@ -184,3 +184,6 @@ h2 { margin: 6px 0 0; font: 800 italic 28px/1.05 var(--display); letter-spacing:
 .swatches button { width: 40px; height: 40px; border-radius: 12px; border: 2px solid transparent; cursor: pointer; }
 .swatches button.on { border-color: #fff; }
 .swatches input[type=color] { width: 40px; height: 40px; border: 0; background: none; padding: 0; }
+
+[hidden] { display: none !important; }
+.confirm-q { font: 700 19px/1.35 var(--body); margin: 4px 0 6px; text-wrap: balance; }
