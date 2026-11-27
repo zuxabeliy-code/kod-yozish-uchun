@@ -210,3 +210,18 @@ a.btn { text-decoration: none; }
 
 .fold-b.roster { display: flex; flex-direction: column; gap: 10px; }
 .fold-b.roster .box { background: var(--panel2); }
+
+/* Zalda: QR o'rniga ✓ animatsiyasi */
+.inside { margin: 18px auto 4px; width: min(220px, 70vw); aspect-ratio: 1; border-radius: 22px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 22%, #0d0d0d), #0d0d0d 70%); box-shadow: 0 0 0 3px var(--acc), 0 0 40px color-mix(in srgb, var(--acc) 40%, transparent); }
+.inside .ck { width: 46%; }
+.inside .ck circle { fill: none; stroke: var(--acc); stroke-width: 7; stroke-dasharray: 330; stroke-dashoffset: 330; animation: ckc .7s ease-out forwards; }
+.inside .ck path { fill: none; stroke: var(--acc); stroke-width: 9; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 90; stroke-dashoffset: 90; animation: ckp .45s .55s ease-out forwards; }
+.inside .in-t { font: 800 italic 26px/1 var(--display); text-transform: uppercase; color: var(--acc); animation: rise .4s .8s both; }
+.inside .in-s { font: 600 12px var(--body); color: #cfcfcf; animation: rise .4s .9s both; }
+.inside.pop { animation: popin .5s cubic-bezier(.2, 1.4, .4, 1) both; }
+.qr.qr-back { animation: popin .45s ease-out both; }
+@keyframes ckc { to { stroke-dashoffset: 0; } }
+@keyframes ckp { to { stroke-dashoffset: 0; } }
+@keyframes popin { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .inside .ck circle, .inside .ck path { animation: none; stroke-dashoffset: 0; } .inside.pop, .qr.qr-back { animation: none; } }

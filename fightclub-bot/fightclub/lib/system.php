@@ -407,6 +407,19 @@ function cron_run(bool $force = false): array
 }
 
 // Smen tugagach (yoki N soatdan keyin) "chiqdi" belgilanadi
+// Sportchi qachon avtomatik "chiqdi" bo'ladi ($r: attendance qatori + shifts.end_time)
+function auto_out_at(array $r): string
+{
+    $hours = max(1, (int)setting('checkout_hours'));
+    if (setting('checkout_mode') === 'shift_end' && !empty($r['end_time'])) {
+        $out = $r['day'] . ' ' . $r['end_time'];
+        if (strtotime($out) >= strtotime($r['check_in'])) {
+            return $out;
+        }
+    }
+    return date('Y-m-d H:i:s', strtotime($r['check_in']) + 3600 * $hours);
+}
+
 function cron_auto_checkout(): int
 {
     $mode = setting('checkout_mode');
@@ -415,14 +428,7 @@ function cron_auto_checkout(): int
                WHERE at.check_out IS NULL AND at.day >= DATE_SUB(CURDATE(), INTERVAL 2 DAY)")->fetchAll();
     $n = 0;
     foreach ($rows as $r) {
-        if ($mode === 'shift_end' && $r['end_time']) {
-            $out = $r['day'] . ' ' . $r['end_time'];
-            if (strtotime($out) < strtotime($r['check_in'])) {
-                $out = date('Y-m-d H:i:s', strtotime($r['check_in']) + 3600 * $hours);
-            }
-        } else {
-            $out = date('Y-m-d H:i:s', strtotime($r['check_in']) + 3600 * $hours);
-        }
+        $out = auto_out_at($r);
         if (strtotime($out) > time()) {
             continue;
         }

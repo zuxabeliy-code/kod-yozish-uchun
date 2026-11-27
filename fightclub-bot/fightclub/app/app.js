@@ -195,6 +195,7 @@ function renderChrome() {
 
 let renderSeq = 0;
 async function render(keepScroll) {
+  clearTimeout(S.data.presTimer);
   renderChrome();
   const seq = ++renderSeq;
   const fn = VIEW[S.tab];
@@ -229,7 +230,8 @@ VIEW.home = async () => {
       + '<div class="box"><div class="k">' + T('rules') + '</div><p class="note">' + esc(S.b.rules) + '</p></div>';
   }
   const a = curA();
-  const d = await api('today');
+  const [d, pr] = await Promise.all([api('today'), api('presence')]);
+  S.data.presence = pr.presence;
   const mine = d.today.find((x) => x.id === a.id) || { items: [] };
   let todayHtml;
   if (!mine.items.length) {
@@ -248,20 +250,51 @@ VIEW.home = async () => {
     }).join('');
   }
   const streak = feat('streak') && a.streak ? '<div class="box streak"><div class="n">' + a.streak + '🔥</div><div class="f1"><b>' + T('streak_title', { n: a.streak }) + '</b><div class="sub" style="margin:2px 0 0">' + T('streak_hint') + '</div></div></div>' : '';
-  return athleteSeg() + cardHtml(a) + todayHtml + streak;
+  return athleteSeg() + '<div id="cardSlot">' + cardHtml(a, presenceOf(a.id)) + '</div>' + todayHtml + streak;
+};
+const presenceOf = (id) => (S.data.presence || []).find((x) => x.id === id) || { in_gym: false };
+
+// Sportchi zalda bo'lsa QR o'rniga ✓. Ilova ochiq turganda holat har 5 soniyada tekshiriladi.
+AFTER.home = () => {
+  if (!S.b.athletes.length) return;
+  const myRender = renderSeq;
+  const tick = async () => {
+    if (myRender !== renderSeq || S.tab !== 'home' || S.mode !== 'sport') return;
+    if (!document.hidden) {
+      try {
+        const pr = (await api('presence')).presence;
+        if (myRender !== renderSeq) return;
+        const a = curA(), before = presenceOf(a.id).in_gym;
+        S.data.presence = pr;
+        const now = presenceOf(a.id);
+        if (now.in_gym !== before && $('cardSlot')) {
+          $('cardSlot').innerHTML = cardHtml(a, now, true);
+          if (now.in_gym) { hapticN('success'); confetti(); }
+        }
+      } catch (e) { /* tarmoq uzilsa keyingi urinishda */ }
+    }
+    S.data.presTimer = setTimeout(tick, 5000);
+  };
+  clearTimeout(S.data.presTimer);
+  S.data.presTimer = setTimeout(tick, 5000);
 };
 
-function cardHtml(a) {
+const CHECK_SVG = '<svg class="ck" viewBox="0 0 120 120"><circle cx="60" cy="60" r="52"/><path d="M36 62 l16 16 l32 -36"/></svg>';
+function cardHtml(a, pres, animate) {
+  pres = pres || { in_gym: false };
   const sh = a.shifts.length ? a.shifts[0].name.replace(/\D+/g, '') + ' · ' + a.shifts[0].start : '—';
+  const mid = pres.in_gym
+    ? '<div class="inside' + (animate ? ' pop' : '') + '">' + CHECK_SVG + '<div class="in-t">' + T('in_gym') + '</div><div class="in-s">' + T('in_gym_time', { since: pres.since, until: pres.until }) + '</div></div>'
+    : '<div class="qr' + (animate ? ' qr-back' : '') + '">' + qrSvg(a.qr) + '</div>';
   return '<div class="mcard"><div class="row" style="gap:14px;align-items:center">'
     + '<div class="ph">' + (a.photo ? '<img src="' + esc(a.photo) + '" alt="">' : AVSVG) + '</div>'
     + '<div class="f1"><div class="k">' + T('f_last_first') + '</div><div class="nm">' + esc(a.last_name + ' ' + a.first_name) + '</div>'
     + '<div class="k" style="margin-top:8px">' + T('f_middle') + '</div><div class="md">' + esc(a.middle_name || '—') + '</div></div></div>'
-    + '<div class="qr">' + qrSvg(a.qr) + '</div>'
+    + mid
     + '<div class="grid3" style="text-align:center;margin-top:12px"><div><div class="k">ID</div><div class="v acc">' + esc(a.code) + '</div></div>'
     + '<div><div class="k">' + T('shift') + '</div><div class="v">' + esc(sh) + '</div></div>'
     + '<div><div class="k">' + T('subscription') + '</div><div class="v ' + (a.paid ? 'acc' : 'badc') + '">' + (a.paid ? T('active') : T('unpaid')) + '</div></div></div>'
-    + '<p class="sub" style="text-align:center;margin:10px 0 0">' + T('card_hint') + '</p></div>';
+    + (pres.in_gym ? '' : '<p class="sub" style="text-align:center;margin:10px 0 0">' + T('card_hint') + '</p>') + '</div>';
 }
 
 function nextSession(a) {
@@ -422,6 +455,8 @@ VIEW.scan = async () => {
   const r = await api('roster');
   let html = '<h2>' + T('attendance') + '</h2><div class="cam" data-act="scanqr"><i style="left:22px;top:22px;border-right:0;border-bottom:0"></i><i style="right:22px;top:22px;border-left:0;border-bottom:0"></i><i style="left:22px;bottom:22px;border-right:0;border-top:0"></i><i style="right:22px;bottom:22px;border-left:0;border-top:0"></i><div class="ln"></div><b>' + T('tap_to_scan') + '</b></div>';
   if (!r.roster.length) return html + '<div class="box empty">' + T('no_shift_today') + '</div>';
+  const inside = r.roster.reduce((n, s) => n + s.list.filter((x) => x.in && !x.out).length, 0);
+  if (inside) html += '<button class="btn ghost" data-act="allout" data-n="' + inside + '">🚪 ' + T('all_left_btn', { n: inside }) + '</button>';
   // Smenalar ro'yxati bitta tugma ostida yig'ilgan: bosilganda ochiladi
   const came = r.roster.reduce((n, s) => n + s.list.filter((x) => x.in).length, 0), total = r.roster.reduce((n, s) => n + s.list.length, 0);
   let inner = '';
@@ -833,6 +868,10 @@ const ACT = {
     $('adOk').onclick = async () => { try { const r = await api('adjust', { id, amount: +$('adA').value, note: $('adN').value }); closeSheet(); toast(T('cash_ok', { bal: money(r.balance) })); refresh(); } catch (e) { toast(esc(e.message), true); } };
   },
   topup() { topupSheet(); },
+  async allout(el) {
+    if (!(await confirmSheet(T('all_left_q', { n: el.dataset.n }), T('all_left_yes'), true))) return;
+    try { const r = await api('checkout_all'); hapticN('success'); toast(T('all_left_ok', { n: r.n })); refresh(); } catch (e) { toast(esc(e.message), true); }
+  },
   sys(el) { S.data.sys = el.dataset.v; haptic(); refresh(); },
   async barhandle(el) { try { await api('bar_handle', { id: +el.dataset.v, give: el.dataset.g === '1' }); toast(el.dataset.g === '1' ? T('given') : T('cancelled_refund')); refresh(); } catch (e) { toast(esc(e.message), true); } },
   plans() { plansSheet(); },

@@ -515,4 +515,11 @@ return [
     'h_tab' => ['uz' => 'Holat', 'ru' => 'Статус'],
     'open' => ['uz' => 'Ochish', 'ru' => 'Открыть'],
     'logout' => ['uz' => 'Chiqish', 'ru' => 'Выйти'],
+    // ===== v3.2: zalda belgisi, hammasi ketdi =====
+    'in_gym' => ['uz' => 'Siz zaldasiz', 'ru' => 'Вы в зале'],
+    'in_gym_time' => ['uz' => '{since} dan · chiqish {until}', 'ru' => 'с {since} · выход {until}'],
+    'all_left_btn' => ['uz' => 'Hammasi ketdi ({n})', 'ru' => 'Все ушли ({n})'],
+    'all_left_q' => ['uz' => "Hozir zalda turgan {n} ta sportchining hammasi «ketdi» qilinsinmi? Ota-onalarga xabar boradi.", 'ru' => 'Отметить уход всех {n} спортсменов в зале? Родители получат уведомление.'],
+    'all_left_yes' => ['uz' => 'Ha, hammasi ketdi', 'ru' => 'Да, все ушли'],
+    'all_left_ok' => ['uz' => '{n} ta sportchi «ketdi» qilindi', 'ru' => 'Отмечен уход: {n}'],
 ];

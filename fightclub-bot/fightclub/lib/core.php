@@ -358,6 +358,32 @@ function card_sign(int $athleteId): string
 }
 
 // ===== Davomat =====
+// Trener bitta tugma bilan zaldagilarning hammasini "ketdi" qiladi ($shiftId = 0: hamma smenlar)
+function attendance_checkout_all(array $by, int $shiftId = 0): int
+{
+    if (!role_at_least($by, 'coach')) {
+        throw new RuntimeException(t('e_denied'));
+    }
+    $sql = 'SELECT * FROM attendance WHERE day = CURDATE() AND check_out IS NULL' . ($shiftId ? ' AND shift_id = ?' : '');
+    $rows = q($sql, $shiftId ? [$shiftId] : [])->fetchAll();
+    $n = 0;
+    foreach ($rows as $r) {
+        if (q('UPDATE attendance SET check_out = NOW() WHERE id = ? AND check_out IS NULL', [$r['id']])->rowCount() !== 1) {
+            continue;
+        }
+        $n++;
+        $a = athlete_get((int)$r['athlete_id']);
+        if ($a && feature_on('checkin_notify')) {
+            $mins = (int)round((time() - strtotime($r['check_in'])) / 60);
+            notify_athlete($a, 'n_checkout', ['time' => date('H:i'), 'dur' => intdiv($mins, 60) . ':' . str_pad((string)($mins % 60), 2, '0', STR_PAD_LEFT)]);
+        }
+    }
+    if ($n) {
+        log_action($by, "Hammasi ketdi: {$n} ta");
+    }
+    return $n;
+}
+
 function attendance_checkin(array $by, array $a, int $shiftId = 0): array
 {
     if (!role_at_least($by, 'coach')) {

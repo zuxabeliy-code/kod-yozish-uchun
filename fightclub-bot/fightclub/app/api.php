@@ -278,6 +278,19 @@ try {
             q('UPDATE athletes SET photo = ? WHERE id = ?', [$up['name'], $a['id']]);
             json_out(['ok' => true, 'photo' => photo_url($up['name'])]);
 
+        case 'presence':
+            // Sportchi hozir zaldami: QR o'rniga ✓ ko'rsatish uchun (ilova har 5 soniyada so'raydi)
+            $out = [];
+            foreach (athletes_of($U) as $a) {
+                $r = row('SELECT t.*, s.end_time FROM attendance t LEFT JOIN shifts s ON s.id = t.shift_id
+                          WHERE t.athlete_id = ? AND t.day = CURDATE() AND t.check_out IS NULL ORDER BY t.id DESC LIMIT 1', [$a['id']]);
+                $until = $r ? auto_out_at($r) : null;
+                $in = $r && strtotime($until) > time();
+                $out[] = ['id' => (int)$a['id'], 'in_gym' => $in, 'since' => $in ? date('H:i', strtotime($r['check_in'])) : null, 'until' => $in ? date('H:i', strtotime($until)) : null,
+                    'left' => $in ? strtotime($until) - time() : null];
+            }
+            json_out(['ok' => true, 'presence' => $out]);
+
         case 'today':
             $out = [];
             foreach (athletes_of($U) as $a) {
@@ -444,6 +457,10 @@ try {
                 notify_athlete($a, 'n_checkout', ['time' => date('H:i'), 'dur' => intdiv($mins, 60) . ':' . str_pad((string)($mins % 60), 2, '0', STR_PAD_LEFT)]);
             }
             json_out(['ok' => true]);
+
+        case 'checkout_all':
+            need('coach');
+            json_out(['ok' => true, 'n' => attendance_checkout_all($U, i_in('shift_id'))]);
 
         case 'roster':
             // Bugungi smen ro'yxati: kartasiz qo'lda belgilash uchun
