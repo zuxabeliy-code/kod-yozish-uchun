@@ -164,6 +164,8 @@ function applyBrand() {
   $('brand-css').textContent = b.css || '';
   document.title = b.name;
   if (!feat('animations')) $('main').classList.remove('anim');
+  // Yorqin dizayn effektlari (fon nurlari, yaltirash): "Animatsiyalar" funksiyasi bilan yoqiladi
+  root.classList.toggle('fx', feat('animations'));
 }
 
 const TABS = {

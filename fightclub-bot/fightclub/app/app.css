@@ -225,3 +225,88 @@ a.btn { text-decoration: none; }
 @keyframes ckp { to { stroke-dashoffset: 0; } }
 @keyframes popin { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .inside .ck circle, .inside .ck path { animation: none; stroke-dashoffset: 0; } .inside.pop, .qr.qr-back { animation: none; } }
+
+/* ================= NEON dizayn (v3.3): o'sha ranglar, kuchaytirilgan yorqinlik ================= */
+:root { --glow: color-mix(in srgb, var(--acc) 55%, transparent); --glow-soft: color-mix(in srgb, var(--acc) 18%, transparent); --acc-2: color-mix(in srgb, var(--acc) 70%, #ffffff); }
+html { background: #050506; }
+body { background: radial-gradient(120% 60% at 50% -10%, color-mix(in srgb, var(--acc) 10%, #070708), #060607 55%); position: relative; isolation: isolate; }
+
+/* Fon: suzuvchi nur dog'lari va yaltiroq uchqunlar */
+.fx body::before { content: ""; position: fixed; inset: -20%; z-index: -1; pointer-events: none;
+  background: radial-gradient(28% 22% at 18% 22%, color-mix(in srgb, var(--acc) 22%, transparent), transparent 70%),
+              radial-gradient(30% 24% at 82% 68%, color-mix(in srgb, var(--acc) 16%, transparent), transparent 70%),
+              radial-gradient(22% 18% at 60% 10%, color-mix(in srgb, #00e5ff 10%, transparent), transparent 70%);
+  filter: blur(8px); animation: drift 18s ease-in-out infinite alternate; }
+.fx body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .55;
+  background-image: radial-gradient(1.6px 1.6px at 12% 18%, var(--acc), transparent), radial-gradient(1.2px 1.2px at 74% 12%, #fff, transparent),
+    radial-gradient(1.4px 1.4px at 38% 46%, var(--acc), transparent), radial-gradient(1px 1px at 88% 40%, #fff, transparent),
+    radial-gradient(1.6px 1.6px at 22% 78%, var(--acc), transparent), radial-gradient(1.2px 1.2px at 64% 84%, #fff, transparent),
+    radial-gradient(1.2px 1.2px at 50% 26%, #fff, transparent), radial-gradient(1.5px 1.5px at 92% 90%, var(--acc), transparent);
+  animation: twinkle 4.5s ease-in-out infinite alternate; }
+@keyframes drift { from { transform: translate3d(-3%, -2%, 0) rotate(0deg); } to { transform: translate3d(4%, 3%, 0) rotate(8deg); } }
+@keyframes twinkle { 0% { opacity: .25; } 50% { opacity: .7; } 100% { opacity: .4; } }
+
+/* Yuqori panel va logotip porlashi */
+.top .logo { filter: drop-shadow(0 0 6px var(--glow)); }
+.top .bn { text-shadow: 0 0 14px var(--glow-soft); }
+
+/* Sarlavhalar */
+h2 { background: linear-gradient(92deg, #ffffff 30%, var(--acc-2) 70%, var(--acc)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 10px var(--glow-soft)); }
+
+/* Bloklar: neon chegaralar */
+.box, .stat, .fold { background: linear-gradient(160deg, #17191a, #0f1011 60%) padding-box, linear-gradient(140deg, color-mix(in srgb, var(--acc) 45%, transparent), rgba(255,255,255,.05) 35%, rgba(255,255,255,.03) 65%, color-mix(in srgb, var(--acc) 25%, transparent)) border-box;
+  border: 1px solid transparent; box-shadow: 0 8px 30px rgba(0,0,0,.45), 0 0 0 0 transparent; }
+.box.hl, .today.hl { background: linear-gradient(160deg, color-mix(in srgb, var(--acc) 9%, #141614), #0f1011 65%) padding-box, linear-gradient(140deg, var(--acc), color-mix(in srgb, var(--acc) 20%, transparent) 45%, var(--acc)) border-box;
+  box-shadow: 0 0 26px var(--glow-soft), 0 10px 30px rgba(0,0,0,.5); }
+.stat .n.acc, .v.acc, .acc { text-shadow: 0 0 14px var(--glow); }
+.today .ttl { text-shadow: 0 0 18px var(--glow); }
+
+/* A'zolik karta va to'lov kartasi: golografik yaltirash */
+.mcard { border-color: var(--acc); box-shadow: 0 0 0 1px color-mix(in srgb, var(--acc) 40%, transparent), 0 0 38px var(--glow-soft), 0 20px 50px rgba(0,0,0,.6); }
+.mcard .nm { text-shadow: 0 0 16px rgba(255,255,255,.18); }
+.mcard .ph { box-shadow: 0 0 16px var(--glow-soft); }
+.paycard { position: relative; overflow: hidden; border-color: var(--acc); box-shadow: 0 0 30px var(--glow-soft); }
+.paycard .pc-num { text-shadow: 0 0 12px rgba(255,255,255,.2); }
+.fx .mcard::before, .fx .paycard::before { content: ""; position: absolute; inset: -40% -60%; pointer-events: none; z-index: 1;
+  background: linear-gradient(115deg, transparent 40%, rgba(255,255,255,.10) 47%, color-mix(in srgb, var(--acc) 22%, transparent) 50%, rgba(255,255,255,.08) 53%, transparent 60%);
+  animation: sheen 5.5s ease-in-out infinite; }
+@keyframes sheen { 0%, 55% { transform: translateX(-60%); } 100% { transform: translateX(60%); } }
+.mcard > *, .paycard > * { position: relative; z-index: 2; }
+.fx .qr { animation: qrpulse 2.6s ease-in-out infinite; }
+@keyframes qrpulse { 0%, 100% { box-shadow: 0 0 0 3px var(--acc), 0 0 24px var(--glow-soft); } 50% { box-shadow: 0 0 0 4px var(--acc), 0 0 46px var(--glow); } }
+.inside { box-shadow: 0 0 0 3px var(--acc), 0 0 60px var(--glow); }
+
+/* Tugmalar: gradient, porlash, bosilganda yorug'lik to'lqini */
+.btn { position: relative; overflow: hidden; background: linear-gradient(135deg, var(--acc-2), var(--acc) 55%, color-mix(in srgb, var(--acc) 80%, #6bff00)); box-shadow: 0 0 22px var(--glow-soft), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn:not(.ghost):not(.red):hover { box-shadow: 0 0 30px var(--glow), inset 0 1px 0 rgba(255,255,255,.35); }
+.btn::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.55); transform: translate(-50%, -50%) scale(0); opacity: 0; pointer-events: none; }
+.btn:active::after { animation: ripple .5s ease-out; }
+@keyframes ripple { from { transform: translate(-50%, -50%) scale(0); opacity: .7; } to { transform: translate(-50%, -50%) scale(40); opacity: 0; } }
+.btn.ghost { background: linear-gradient(160deg, #1d2021, #141516) padding-box, linear-gradient(140deg, color-mix(in srgb, var(--acc) 50%, transparent), rgba(255,255,255,.06)) border-box; border: 1px solid transparent; box-shadow: none; }
+.btn.ghost:active { box-shadow: 0 0 18px var(--glow-soft); }
+.btn.red { background: rgba(255, 77, 94, .14); box-shadow: none; }
+.btn.xl { box-shadow: 0 0 34px var(--glow), inset 0 1px 0 rgba(255,255,255,.4); }
+.btn:disabled { box-shadow: none; filter: saturate(.4); }
+
+/* Chiplar, kalitlar, belgilar */
+.chip.on, .seg button.on, .modes button.on { box-shadow: 0 0 16px var(--glow-soft); }
+.sw.on { box-shadow: 0 0 14px var(--glow); }
+.pill.p-acc { box-shadow: 0 0 10px var(--glow-soft); }
+.dots i.on, .meter span { box-shadow: 0 0 10px var(--glow); }
+.bars div.hi { box-shadow: 0 0 18px var(--glow); }
+.streak .n { text-shadow: 0 0 18px var(--glow); }
+
+/* Pastki menyu: tanlangan bo'lim ostida porlovchi chiziq */
+.nav { background: color-mix(in srgb, #08090a 82%, transparent); border-top: 1px solid color-mix(in srgb, var(--acc) 22%, transparent); box-shadow: 0 -10px 30px rgba(0,0,0,.5); }
+.nav button.on svg { filter: drop-shadow(0 0 6px var(--glow)); }
+.nav button.on::before { content: ""; position: absolute; top: -9px; left: 26%; right: 26%; height: 3px; border-radius: 0 0 4px 4px; background: var(--acc); box-shadow: 0 0 12px var(--acc), 0 0 22px var(--glow); }
+
+/* Oyna (sheet) */
+.sheet { background: linear-gradient(180deg, #151718, #0c0d0e 40%); border-top: 1px solid color-mix(in srgb, var(--acc) 35%, transparent); box-shadow: 0 -20px 60px rgba(0,0,0,.6), 0 -2px 24px var(--glow-soft); }
+.toast { border-color: color-mix(in srgb, var(--acc) 40%, transparent); box-shadow: 0 14px 34px rgba(0,0,0,.55), 0 0 22px var(--glow-soft); }
+.cam { box-shadow: inset 0 0 40px rgba(0,0,0,.6), 0 0 30px var(--glow-soft); }
+
+@media (prefers-reduced-motion: reduce) {
+  .fx body::before, .fx body::after, .fx .mcard::before, .fx .paycard::before, .fx .qr { animation: none; }
+  .btn:active::after { animation: none; }
+}
