@@ -1,7 +1,7 @@
 'use strict';
 /* FIGHT CLUB Mini App: sportchi, trener va admin. */
 const tg = window.Telegram && window.Telegram.WebApp;
-const S = { b: null, mode: 'sport', tab: 'home', aid: null, data: {} };
+const S = { b: null, mode: 'sport', tab: 'home', aid: null, data: {}, cache: {} };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const T = (k, v) => { let s = (S.b && S.b.t && S.b.t[k]) || k; if (v) for (const x in v) s = s.split('{' + x + '}').join(v[x]); return s; };
@@ -138,7 +138,7 @@ function readFile(file, maxSide) {
 async function boot() {
   try {
     if (tg) { tg.ready(); tg.expand(); try { tg.setHeaderColor('#0b0b0c'); tg.setBackgroundColor('#0b0b0c'); } catch (e) { /* eski versiya */ } }
-    S.b = await api('boot');
+    S.b = await loadBoot();
     applyBrand();
     S.mode = S.b.web ? 'admin' : (atLeast('coach') ? 'coach' : 'sport');
     S.aid = (S.b.athletes[0] || {}).id || null;
@@ -196,26 +196,52 @@ function renderChrome() {
 }
 
 let renderSeq = 0;
+// Bo'lim keshi: bo'limga o'tilganda oxirgi ko'rinish darhol chiqadi, yangi ma'lumot fonda kelib almashtiriladi
+const cacheKey = (tab) => [S.mode, tab || S.tab, S.aid, S.b.me.lang, S.data.sys || '', S.data.rst || '', S.data.af || '', S.data.aq || ''].join('|');
 async function render(keepScroll) {
   clearTimeout(S.data.presTimer);
   renderChrome();
   const seq = ++renderSeq;
   const fn = VIEW[S.tab];
   const main = $('main');
-  if (!keepScroll) main.innerHTML = '<div class="view"><div class="skel"></div><div class="skel" style="height:140px"></div></div>';
+  const key = cacheKey(), cached = S.cache[key];
+  if (!keepScroll) {
+    main.innerHTML = cached !== undefined ? '<div class="view">' + cached + '</div>' : '<div class="view"><div class="skel"></div><div class="skel" style="height:140px"></div></div>';
+    window.scrollTo(0, 0);
+  }
   try {
     const html = await fn();
     if (seq !== renderSeq) return;
-    main.innerHTML = '<div class="view">' + html + '</div>';
-    if (!keepScroll) window.scrollTo(0, 0);
+    if (html !== cached || keepScroll) {
+      if (cached !== undefined && !keepScroll) main.classList.remove('anim');
+      main.innerHTML = '<div class="view">' + html + '</div>';
+      if (feat('animations')) setTimeout(() => main.classList.add('anim'), 0);
+    }
+    S.cache[key] = html;
     const after = AFTER[S.tab]; if (after) after();
+    if (S.data.pf !== S.mode) { S.data.pf = S.mode; setTimeout(prefetchTabs, 400); }
   } catch (e) {
     if (seq !== renderSeq) return;
     main.innerHTML = '<div class="view"><div class="empty"><div class="big">⚠️</div>' + esc(e.message) + '</div><button class="btn ghost" data-act="reload">' + T('retry') + '</button></div>';
   }
 }
 const refresh = () => render(true);
-async function reboot() { const keep = { mode: S.mode, tab: S.tab, aid: S.aid }; S.b = await api('boot'); applyBrand(); Object.assign(S, keep); if (!S.b.athletes.find((a) => a.id === S.aid)) S.aid = (S.b.athletes[0] || {}).id || null; refresh(); }
+// Qolgan bo'limlarni fonda oldindan tayyorlab qo'yadi, keyin ular bir zumda ochiladi
+async function prefetchTabs() {
+  for (const [t] of TABS[S.mode]()) {
+    if (t === S.tab || t === 'system' || !VIEW[t] || S.cache[cacheKey(t)] !== undefined) continue;
+    try { const html = await VIEW[t](); S.cache[cacheKey(t)] = html; } catch (e) { /* keyinroq */ }
+  }
+}
+// Lug'at (24 KB) telefonda saqlanadi: server faqat o'zgarganda qayta yuboradi
+async function loadBoot() {
+  const c = store.get('fc_t') || {};
+  const b = await api('boot', { t_lang: c.lang || '', t_hash: c.hash || '' });
+  if (b.t) store.set('fc_t', { lang: b.me.lang, hash: b.t_hash, t: b.t });
+  else b.t = c.t;
+  return b;
+}
+async function reboot() { const keep = { mode: S.mode, tab: S.tab, aid: S.aid }; S.b = await loadBoot(); S.cache = {}; S.data.pf = null; applyBrand(); Object.assign(S, keep); if (!S.b.athletes.find((a) => a.id === S.aid)) S.aid = (S.b.athletes[0] || {}).id || null; refresh(); }
 const curA = () => S.b.athletes.find((a) => a.id === S.aid) || S.b.athletes[0];
 const athleteSeg = () => S.b.athletes.length > 1 ? '<div class="seg">' + S.b.athletes.map((a) => '<button data-act="pick" data-v="' + a.id + '" class="' + (a.id === curA().id ? 'on' : '') + '">' + esc(a.first_name) + '</button>').join('') + '</div>' : '';
 const wdName = (n) => T('wd' + n);
@@ -232,7 +258,9 @@ VIEW.home = async () => {
       + '<div class="box"><div class="k">' + T('rules') + '</div><p class="note">' + esc(S.b.rules) + '</p></div>';
   }
   const a = curA();
-  const [d, pr] = await Promise.all([api('today'), api('presence')]);
+  // Ochilishda boot javobidagi tayyor ma'lumot ishlatiladi (bir marta)
+  const pre = S.b.home; S.b.home = null;
+  const [d, pr] = pre ? [pre, pre] : await Promise.all([api('today'), api('presence')]);
   S.data.presence = pr.presence;
   const mine = d.today.find((x) => x.id === a.id) || { items: [] };
   let todayHtml;
@@ -762,7 +790,7 @@ function healthHtml(d) {
 
 /* ===================== Bosishlar ===================== */
 const ACT = {
-  async lang(el) { const l = el.dataset.v; try { const r = await api('lang', { lang: l }); S.b.t = r.t; S.b.me.lang = l; haptic(); refresh(); } catch (e) { toast(esc(e.message), true); } },
+  async lang(el) { const l = el.dataset.v; try { const r = await api('lang', { lang: l }); S.b.t = r.t; S.b.me.lang = l; store.set('fc_t', { lang: l, hash: r.t_hash, t: r.t }); haptic(); refresh(); } catch (e) { toast(esc(e.message), true); } },
   mode(el) { S.mode = el.dataset.v; S.tab = TABS[S.mode]()[0][0]; haptic(); render(); },
   tab(el) { if (S.tab === el.dataset.v) return window.scrollTo({ top: 0, behavior: 'smooth' }); S.tab = el.dataset.v; haptic(); render(); },
   pick(el) { S.aid = +el.dataset.v; S.data.payN = null; haptic(); refresh(); },

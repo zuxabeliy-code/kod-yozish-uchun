@@ -10,9 +10,10 @@ header('Cache-Control: no-cache');
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Fight Club</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="app.css?v=<?= $v('app.css') ?>">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Shrift sahifani to'smaydi: yuklanguncha tizim shrifti ko'rinadi -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="asset.php?f=app.css&amp;v=<?= $v('app.css') ?>">
 <style id="brand-css"></style>
 </head>
 <body>
@@ -25,7 +26,7 @@ header('Cache-Control: no-cache');
 <div class="toast" id="toast"><div class="ic" id="toastIc">✓</div><div id="toastText"></div></div>
 <canvas class="confetti" id="confetti"></canvas>
 <div id="sheetRoot"></div>
-<script src="vendor/qrcode.js?v=<?= $v('vendor/qrcode.js') ?>"></script>
-<script src="app.js?v=<?= $v('app.js') ?>"></script>
+<script src="asset.php?f=vendor/qrcode.js&amp;v=<?= $v('vendor/qrcode.js') ?>"></script>
+<script src="asset.php?f=app.js&amp;v=<?= $v('app.js') ?>"></script>
 </body>
 </html>

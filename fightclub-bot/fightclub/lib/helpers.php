@@ -23,7 +23,17 @@ function json_out(array $data, int $code = 200): void
 {
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    header('Cache-Control: no-store');
+    $json = (string)json_encode($data, JSON_UNESCAPED_UNICODE);
+    // Katta javoblar siqib yuboriladi (sekin mobil internet uchun)
+    if (strlen($json) > 1400 && function_exists('gzencode') && !ini_get('zlib.output_compression') && !headers_sent()
+        && stripos((string)($_SERVER['HTTP_ACCEPT_ENCODING'] ?? ''), 'gzip') !== false) {
+        $json = gzencode($json, 5);
+        header('Content-Encoding: gzip');
+        header('Vary: Accept-Encoding');
+    }
+    header('Content-Length: ' . strlen($json));
+    echo $json;
     exit;
 }
 

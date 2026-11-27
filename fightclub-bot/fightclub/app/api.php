@@ -129,6 +129,29 @@ function save_upload(string $b64, string $dir, int $maxBytes, array $allow): arr
     return ['name' => $name, 'hash' => sha1($bin), 'ext' => $ext, 'path' => ROOT . '/uploads/' . $dir . '/' . $name];
 }
 
+function presence_of(array $U): array
+{
+    $out = [];
+    foreach (athletes_of($U) as $a) {
+        $r = row('SELECT t.*, s.end_time FROM attendance t LEFT JOIN shifts s ON s.id = t.shift_id
+                  WHERE t.athlete_id = ? AND t.day = CURDATE() AND t.check_out IS NULL ORDER BY t.id DESC LIMIT 1', [$a['id']]);
+        $until = $r ? auto_out_at($r) : null;
+        $in = $r && strtotime($until) > time();
+        $out[] = ['id' => (int)$a['id'], 'in_gym' => $in, 'since' => $in ? date('H:i', strtotime($r['check_in'])) : null, 'until' => $in ? date('H:i', strtotime($until)) : null,
+            'left' => $in ? strtotime($until) - time() : null];
+    }
+    return $out;
+}
+
+function today_of(array $U): array
+{
+    $out = [];
+    foreach (athletes_of($U) as $a) {
+        $out[] = ['id' => (int)$a['id'], 'name' => athlete_full($a), 'items' => today_block($a)];
+    }
+    return $out;
+}
+
 function today_block(array $a): array
 {
     $wd = weekday_today();
@@ -155,11 +178,13 @@ try {
                 $feat[$k] = feature_on($k);
             }
             $list = array_map(fn($a) => athlete_summary($a, true), athletes_of($U));
+            // Bosh sahifa ma'lumoti ham shu javobda: ochilishda bitta so'rov kam
+            $home = $list && !$WEB ? ['today' => today_of($U), 'presence' => presence_of($U)] : null;
             json_out(['ok' => true,
                 'me' => ['id' => (int)$U['id'], 'name' => user_name($U), 'role' => $U['role'], 'lang' => lang_cur(), 'lang_set' => (bool)$U['lang']], 'web' => $WEB,
                 'perms' => ['payments' => can($U, 'payments'), 'settings' => can($U, 'settings'), 'broadcast' => can($U, 'broadcast')],
                 'brand' => ['name' => setting('brand_name'), 'sub' => setting('brand_sub'), 'accent' => setting('accent'), 'css' => setting('custom_css')],
-                'features' => $feat, 'safe_mode' => setting('safe_mode') === '1', 't' => strings_for(lang_cur()),
+                'features' => $feat, 'safe_mode' => setting('safe_mode') === '1', 't' => (($in['t_lang'] ?? '') === lang_cur() && ($in['t_hash'] ?? '') === strings_hash(lang_cur())) ? null : strings_for(lang_cur()), 't_hash' => strings_hash(lang_cur()), 'home' => $home,
                 'athletes' => $list, 'weekday' => weekday_today(), 'bot' => (string)cfg('bot.username'),
                 'rules' => setting('rules'), 'items_catalog' => array_values(array_filter(array_map('trim', explode("\n", setting('items_catalog'))))),
                 'shifts' => array_map(fn($s) => ['id' => (int)$s['id'], 'name' => $s['name'], 'start' => substr($s['start_time'], 0, 5), 'end' => substr($s['end_time'], 0, 5),
@@ -174,7 +199,7 @@ try {
                 fail('lang');
             }
             q('UPDATE users SET lang = ? WHERE id = ?', [$l, $U['id']]);
-            json_out(['ok' => true, 't' => strings_for($l)]);
+            json_out(['ok' => true, 't' => strings_for($l), 't_hash' => strings_hash($l)]);
 
         // ===================== Sportchi / ota-ona =====================
         case 'athlete_save':
@@ -280,23 +305,10 @@ try {
 
         case 'presence':
             // Sportchi hozir zaldami: QR o'rniga ✓ ko'rsatish uchun (ilova har 5 soniyada so'raydi)
-            $out = [];
-            foreach (athletes_of($U) as $a) {
-                $r = row('SELECT t.*, s.end_time FROM attendance t LEFT JOIN shifts s ON s.id = t.shift_id
-                          WHERE t.athlete_id = ? AND t.day = CURDATE() AND t.check_out IS NULL ORDER BY t.id DESC LIMIT 1', [$a['id']]);
-                $until = $r ? auto_out_at($r) : null;
-                $in = $r && strtotime($until) > time();
-                $out[] = ['id' => (int)$a['id'], 'in_gym' => $in, 'since' => $in ? date('H:i', strtotime($r['check_in'])) : null, 'until' => $in ? date('H:i', strtotime($until)) : null,
-                    'left' => $in ? strtotime($until) - time() : null];
-            }
-            json_out(['ok' => true, 'presence' => $out]);
+            json_out(['ok' => true, 'presence' => presence_of($U)]);
 
         case 'today':
-            $out = [];
-            foreach (athletes_of($U) as $a) {
-                $out[] = ['id' => (int)$a['id'], 'name' => athlete_full($a), 'items' => today_block($a)];
-            }
-            json_out(['ok' => true, 'today' => $out]);
+            json_out(['ok' => true, 'today' => today_of($U)]);
 
         case 'week':
             // Hafta rejasi (sportchi o'z smenlari bo'yicha)

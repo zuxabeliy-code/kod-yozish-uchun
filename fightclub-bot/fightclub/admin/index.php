@@ -111,14 +111,14 @@ if ($page === 'app') {
     $accent = preg_match('~^#[0-9a-fA-F]{6}$~', setting('accent')) ? setting('accent') : '#D4FF00';
     echo '<!doctype html><html lang="uz"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">'
         . pwa_meta() . '<title>FC Admin</title>'
-        . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap">'
-        . '<link rel="stylesheet" href="../app/app.css?v=' . $v('app.css') . '"><style id="brand-css"></style>'
+        . '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,700;1,700;1,800&family=Inter:wght@400;500;600;700;800&display=swap" media="print" onload="this.media=\'all\'">'
+        . '<link rel="stylesheet" href="../app/asset.php?f=app.css&amp;v=' . $v('app.css') . '"><style id="brand-css"></style>'
         . '<style>body{padding-top:env(safe-area-inset-top,0px)}.top{top:env(safe-area-inset-top,0px)}</style></head><body>'
         . '<div class="boot" id="boot"><svg class="hex" viewBox="0 0 100 100"><polygon points="50,4 92,27 92,73 50,96 8,73 8,27" fill="none" stroke="' . e($accent) . '" stroke-width="7"/></svg></div>'
         . '<header class="top" id="top"></header><div id="modes"></div><div id="safe"></div><main id="main" class="anim"></main><nav class="nav" id="nav"></nav>'
         . '<div class="toast" id="toast"><div class="ic" id="toastIc">✓</div><div id="toastText"></div></div><canvas class="confetti" id="confetti"></canvas><div id="sheetRoot"></div>'
         . '<script>window.FC_WEB = ' . json_encode(['csrf' => csrf_token(), 'api' => '../app/api.php', 'rescue' => './?p=health', 'logout' => './?p=logout']) . ';</script>'
-        . '<script src="../app/vendor/qrcode.js?v=' . $v('vendor/qrcode.js') . '"></script><script src="../app/app.js?v=' . $v('app.js') . '"></script></body></html>';
+        . '<script src="../app/asset.php?f=vendor/qrcode.js&amp;v=' . $v('vendor/qrcode.js') . '"></script><script src="../app/asset.php?f=app.js&amp;v=' . $v('app.js') . '"></script></body></html>';
     exit;
 }
 $admin = ['id' => null, 'first_name' => 'Web admin', 'last_name' => '', 'tg_id' => 0];

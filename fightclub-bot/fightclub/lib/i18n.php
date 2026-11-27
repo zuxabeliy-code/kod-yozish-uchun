@@ -44,6 +44,12 @@ function t(string $key, array $vars = [], ?string $lang = null): string
     return $txt;
 }
 
+// Lug'at versiyasi: ilova o'zida saqlaydi va faqat o'zgarganda qayta yuklaydi
+function strings_hash(string $lang): string
+{
+    return substr(md5($lang . '|' . @filemtime(ROOT . '/lang/strings.php') . '|' . @filemtime(ROOT . '/lib/i18n.php')), 0, 12);
+}
+
 // Mini App uchun butun lug'at bir tilda
 function strings_for(string $lang): array
 {

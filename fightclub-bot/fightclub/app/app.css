@@ -236,7 +236,7 @@ body { background: radial-gradient(120% 60% at 50% -10%, color-mix(in srgb, var(
   background: radial-gradient(28% 22% at 18% 22%, color-mix(in srgb, var(--acc) 22%, transparent), transparent 70%),
               radial-gradient(30% 24% at 82% 68%, color-mix(in srgb, var(--acc) 16%, transparent), transparent 70%),
               radial-gradient(22% 18% at 60% 10%, color-mix(in srgb, #00e5ff 10%, transparent), transparent 70%);
-  filter: blur(8px); animation: drift 18s ease-in-out infinite alternate; }
+  animation: drift 18s ease-in-out infinite alternate; will-change: transform; }
 .fx body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .55;
   background-image: radial-gradient(1.6px 1.6px at 12% 18%, var(--acc), transparent), radial-gradient(1.2px 1.2px at 74% 12%, #fff, transparent),
     radial-gradient(1.4px 1.4px at 38% 46%, var(--acc), transparent), radial-gradient(1px 1px at 88% 40%, #fff, transparent),
@@ -310,3 +310,7 @@ h2 { background: linear-gradient(92deg, #ffffff 30%, var(--acc-2) 70%, var(--acc
   .fx body::before, .fx body::after, .fx .mcard::before, .fx .paycard::before, .fx .qr { animation: none; }
   .btn:active::after { animation: none; }
 }
+
+/* Tezlik: og'ir blur effektlari o'rniga deyarli shaffof bo'lmagan fon (kuchsiz telefonlarda silliqroq) */
+.top { background: rgba(6, 6, 7, .94); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.nav { background: rgba(8, 9, 10, .97); backdrop-filter: none; -webkit-backdrop-filter: none; }
