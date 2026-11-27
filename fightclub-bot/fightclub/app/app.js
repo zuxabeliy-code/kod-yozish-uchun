@@ -272,24 +272,55 @@ VIEW.home = async () => {
       const key = 'ready:' + a.id + ':' + localDate();
       const ready = store.get(key) || [];
       const p = it.plan;
-      return '<div class="box today hl"><div class="row"><div class="f1"><div class="k">' + T('today') + ' · ' + esc(it.shift) + ' · ' + it.start + '–' + it.end + '</div></div>'
+      return '<div class="box today hl" data-s="' + it.start + '" data-e="' + it.end + '"><div class="row"><div class="f1"><div class="k">' + T('today') + ' · ' + esc(it.shift) + '</div></div>'
         + (it.in ? '<span class="pill p-ok">✓ ' + T('came_at', { time: it.in }) + '</span>' : '') + '</div>'
+        + '<div class="tt-time">' + it.start + '<span>–' + it.end + '</span></div>'
+        + '<div class="tt-st"><i class="dot"></i><span class="tt-tx"></span></div><div class="tt-bar"><i></i></div>'
         + (p ? '<div class="ttl">' + esc(p.title) + '</div>' + (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '') : '<div class="ttl">' + T('training') + '</div>')
         + (p && p.items.length ? '<div class="k" style="margin-top:12px">' + T('bring') + '</div><div class="chips">' + p.items.map((x) => '<button class="chip ' + (ready.includes(x) ? 'on' : '') + '" data-act="ready" data-k="' + esc(key) + '" data-v="' + esc(x) + '" data-n="' + p.items.length + '">' + (ready.includes(x) ? '✓ ' : '') + esc(x) + '</button>').join('') + '</div>' : '')
         + '</div>';
     }).join('');
   }
-  const streak = feat('streak') && a.streak ? '<div class="box streak"><div class="n">' + a.streak + '🔥</div><div class="f1"><b>' + T('streak_title', { n: a.streak }) + '</b><div class="sub" style="margin:2px 0 0">' + T('streak_hint') + '</div></div></div>' : '';
+  const streak = feat('streak') && mine.cal ? streakHtml(a.streak, Math.max(mine.best || 0, a.streak), mine.cal) : '';
   return athleteSeg() + '<div id="cardSlot">' + cardHtml(a, presenceOf(a.id)) + '</div>' + todayHtml + streak;
 };
+// Seriya: katta raqam, 4 haftalik kalendar, keyingi marragacha chiziq
+const GOALS = [3, 5, 10, 20, 30, 50, 100, 200, 365];
+function streakHtml(n, best, cal) {
+  const goal = GOALS.find((g) => g > n) || n + 100, prev = [0].concat(GOALS).filter((g) => g <= n).pop();
+  const pct = Math.round((n - prev) / (goal - prev) * 100);
+  const head = cal.slice(0, 7).map((c) => '<b>' + wdName(c.wd).slice(0, 2) + '</b>').join('');
+  const cells = cal.map((c, i) => '<i class="c-' + c.s + (i === cal.length - 1 ? ' now' : '') + '" style="animation-delay:' + i * 18 + 'ms" title="' + c.d + '">' + (+c.d.slice(8)) + '</i>').join('');
+  return '<div class="box streak2' + (n ? ' hot' : '') + '"><div class="row" style="gap:14px"><div class="sn">' + n + '<small>🔥</small></div><div class="f1"><b>' + (n ? T('streak_title', { n }) : T('streak_start')) + '</b>'
+    + '<div class="sub" style="margin:3px 0 0">🏆 ' + T('streak_best', { n: best }) + '</div></div></div>'
+    + '<div class="goal"><div class="gt"><span>' + T('streak_next', { goal, n: goal - n }) + '</span><b>' + n + '/' + goal + '</b></div><div class="gb"><i style="width:' + pct + '%"></i></div></div>'
+    + '<div class="k" style="margin-top:14px">' + T('streak_4w') + '</div><div class="cal">' + head + cells + '</div>'
+    + '<div class="cal-lg"><span><i class="c-in"></i>' + T('cal_in') + '</span><span><i class="c-miss"></i>' + T('cal_miss') + '</span><span><i class="c-off"></i>' + T('cal_off') + '</span></div></div>';
+}
+// Bugungi mashg'ulot holati: boshlanishiga qancha qoldi / hozir ketyapti / tugadi
+function dur(min) { const h = Math.floor(min / 60), m = min % 60; return (h ? T('u_h', { n: h }) + ' ' : '') + (m || !h ? T('u_m', { n: m }) : ''); }
+function todayTimers() {
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  const mm = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+  document.querySelectorAll('#main .today[data-s]').forEach((el) => {
+    const s = mm(el.dataset.s), e = mm(el.dataset.e), tx = el.querySelector('.tt-tx'), bar = el.querySelector('.tt-bar i');
+    let st, txt, pct;
+    if (now < s) { st = 'pre'; txt = T('starts_in', { t: dur(s - now) }); pct = 0; }
+    else if (now < e) { st = 'live'; txt = T('going_now') + ' · ' + T('ends_in', { t: dur(e - now) }); pct = Math.round((now - s) / (e - s) * 100); }
+    else { st = 'end'; txt = T('finished'); pct = 100; }
+    el.dataset.st = st; tx.textContent = txt; bar.style.width = pct + '%';
+  });
+}
 const presenceOf = (id) => (S.data.presence || []).find((x) => x.id === id) || { in_gym: false };
 
 // Sportchi zalda bo'lsa QR o'rniga ✓. Ilova ochiq turganda holat har 5 soniyada tekshiriladi.
 AFTER.home = () => {
   if (!S.b.athletes.length) return;
+  todayTimers();
   const myRender = renderSeq;
   const tick = async () => {
     if (myRender !== renderSeq || S.tab !== 'home' || S.mode !== 'sport') return;
+    todayTimers();
     if (!document.hidden) {
       try {
         const pr = (await api('presence')).presence;
@@ -429,7 +460,9 @@ VIEW.profile = async () => {
     + (feat('photo') ? fold('📷 ' + T('photo'), '<label class="upload"><input type="file" accept="image/*" data-change="photo" data-id="' + a.id + '">' + (a.photo ? T('change_photo') : T('add_photo')) + '</label>') : '')
     + fold('🌐 ' + T('language'), langSeg())
     + fold('📋 ' + T('rules'), '<p class="note" style="margin:0">' + esc(S.b.rules) + '</p>')
-    + (feat('plastic_card') ? '<button class="btn ghost" data-act="cardorder">🪪 ' + T('order_card') + ' · ' + money(S.b.card_price) + '</button>' : '');
+    + (!feat('plastic_card') ? '' : a.card === 'pending' ? '<div class="box row" style="gap:12px"><div style="font-size:26px">⏳</div><div class="f1"><b>' + T('card_making') + '</b><div class="sub" style="margin:2px 0 0">' + T('card_making_sub') + '</div></div></div>'
+      : a.card === 'issued' ? '<button class="btn ghost" data-act="cardlost">❓ ' + T('card_lost') + '</button>'
+      : '<button class="btn ghost" data-act="cardorder">🪪 ' + T('order_card') + ' · ' + money(S.b.card_price) + '</button>');
 };
 const langSeg = () => '<div class="seg">' + [['uz', "O'zbekcha"], ['uzc', 'Ўзбекча'], ['ru', 'Русский']].map(([k, l]) => '<button data-act="lang" data-v="' + k + '" class="' + (S.b.me.lang === k ? 'on' : '') + '">' + l + '</button>').join('') + '</div>';
 
@@ -608,7 +641,7 @@ VIEW.gym = async () => {
     + '<button class="btn ghost" data-act="shift" data-v="0">+ ' + T('add_shift') + '</button></div>';
   if (bar) html += '<div class="box"><div class="grp">🥤 ' + T('bar_products') + '</div><div class="list">' + bar.products.map((p) => '<div class="li tap" data-act="product" data-v="' + p.id + '"><div class="t"><b>' + esc(p.name) + '</b><span>' + money(p.price) + (p.stock !== null ? ' · ' + T('in_stock', { n: p.stock }) : ' · ' + T('unlimited')) + '</span></div>' + (p.active ? '' : '<span class="pill p-mute">' + T('hidden') + '</span>') + '</div>').join('') + (bar.products.length ? '' : '<div class="empty">' + T('no_products') + '</div>') + '</div>'
     + '<button class="btn ghost" data-act="product" data-v="0">+ ' + T('add_product') + '</button></div>';
-  if (co) html += '<div class="box"><div class="grp">🪪 ' + T('card_orders') + '</div><div class="list">' + (co.list.length ? co.list.map((o) => '<div class="li"><div class="t"><b>' + esc(o.last_name + ' ' + o.first_name) + '</b><span>' + esc(o.code) + ' · ' + esc(o.created_at.slice(0, 16)) + '</span></div><button class="btn sm" data-act="printcard" data-v="' + o.athlete_id + '">🖨</button><button class="btn sm ghost" data-act="carddone" data-v="' + o.id + '">✓</button></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_card_orders') + '</div>') + '</div></div>';
+  if (co) html += '<div class="box"><div class="grp">🪪 ' + T('card_orders') + '</div><div class="list">' + (co.list.length ? co.list.map((o) => '<div class="li"><div class="t"><b>' + esc(o.last_name + ' ' + o.first_name) + (+o.reissue ? ' <span class="pill p-warn">🔁 ' + T('card_reissue_tag') + '</span>' : '') + '</b><span>' + esc(o.code) + ' · ' + esc(o.created_at.slice(0, 16)) + '</span></div><button class="btn sm" data-act="printcard" data-v="' + o.athlete_id + '">🖨</button><button class="btn sm ghost" data-act="carddone" data-v="' + o.id + '">✓</button></div>').join('') : '<div class="empty" style="padding:10px">' + T('no_card_orders') + '</div>') + '</div></div>';
   if (bar) S.data.allProducts = bar.products;
   return html;
 };
@@ -810,6 +843,17 @@ const ACT = {
     if (!(await confirmSheet(T('card_confirm', { price: money(S.b.card_price) }), T('yes_order')))) return;
     try { const r = await api('card_order', { athlete_id: a.id }); hapticN('success'); confetti(); toast(T('card_ordered', { bal: money(r.balance) })); await reboot(); }
     catch (e) { toast(esc(e.message), true); }
+  },
+  cardlost() {
+    const a = curA();
+    sheet('<div style="font-size:40px;text-align:center">🪪</div><p class="confirm-q" style="white-space:pre-line;text-align:left">' + esc(T('card_lost_text', { price: money(S.b.card_price) })) + '</p>'
+      + '<button class="btn" id="crOk">' + T('card_reorder') + '</button><button class="btn ghost" id="crNo">' + T('cancel') + '</button>');
+    $('crNo').onclick = () => closeSheet();
+    $('crOk').onclick = async () => {
+      $('crOk').disabled = true;
+      try { const r = await api('card_order', { athlete_id: a.id }); closeSheet(); hapticN('success'); toast(T('card_reordered', { bal: money(r.balance) })); await reboot(); }
+      catch (e) { $('crOk').disabled = false; toast(esc(e.message), true); }
+    };
   },
   async barbuy(el) {
     if (!(await confirmSheet(T('buy_confirm', { name: el.dataset.n, price: money(+el.dataset.p) }), T('buy')))) return;

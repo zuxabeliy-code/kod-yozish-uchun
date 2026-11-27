@@ -314,3 +314,41 @@ h2 { background: linear-gradient(92deg, #ffffff 30%, var(--acc-2) 70%, var(--acc
 /* Tezlik: og'ir blur effektlari o'rniga deyarli shaffof bo'lmagan fon (kuchsiz telefonlarda silliqroq) */
 .top { background: rgba(6, 6, 7, .94); backdrop-filter: none; -webkit-backdrop-filter: none; }
 .nav { background: rgba(8, 9, 10, .97); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+/* ================= v3.5: bugungi mashg'ulot va seriya kalendari ================= */
+.tt-time { font: 800 italic 46px/1 var(--display); color: var(--fg); margin: 10px 0 6px; letter-spacing: .5px; text-shadow: 0 0 22px var(--glow-soft); }
+.tt-time span { font-size: 26px; color: var(--mute); margin-left: 4px; }
+.tt-st { display: flex; align-items: center; gap: 8px; font: 700 13px var(--body); color: var(--mute); }
+.tt-st .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--mute); flex: none; }
+.today[data-st="pre"] .tt-st { color: var(--warn); } .today[data-st="pre"] .tt-st .dot { background: var(--warn); }
+.today[data-st="live"] .tt-st { color: var(--acc); } .today[data-st="live"] .tt-st .dot { background: var(--acc); box-shadow: 0 0 10px var(--acc); animation: livepulse 1.2s ease-in-out infinite; }
+.tt-bar { height: 6px; border-radius: 6px; background: rgba(255,255,255,.07); margin: 10px 0 4px; overflow: hidden; }
+.tt-bar i { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 50%, transparent), var(--acc)); box-shadow: 0 0 12px var(--glow); transition: width .6s ease; }
+.today[data-st="end"] .tt-bar i { background: rgba(255,255,255,.2); box-shadow: none; }
+.today .tt-time + .tt-st + .tt-bar + .ttl { font-size: 22px; margin-top: 12px; }
+@keyframes livepulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.6); opacity: .5; } }
+
+.streak2 .sn { font: 800 italic 54px/1 var(--display); color: var(--acc); text-shadow: 0 0 22px var(--glow); white-space: nowrap; flex: none; }
+.streak2:not(.hot) .sn { color: var(--mute); text-shadow: none; }
+.streak2 .sn small { font-size: 32px; margin-left: 2px; }
+.fx .streak2.hot .sn small { display: inline-block; animation: flame 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes flame { 0%, 100% { transform: scale(1) rotate(-3deg); } 50% { transform: scale(1.12) rotate(3deg); } }
+.goal { margin-top: 14px; }
+.goal .gt { display: flex; justify-content: space-between; font: 600 12px var(--body); color: var(--mute); margin-bottom: 6px; }
+.goal .gt b { color: var(--acc); }
+.goal .gb { height: 8px; border-radius: 8px; background: rgba(255,255,255,.07); overflow: hidden; }
+.goal .gb i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, var(--acc-2), var(--acc)); box-shadow: 0 0 14px var(--glow); }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-top: 8px; }
+.cal b { font: 700 10px var(--body); color: var(--mute); text-align: center; text-transform: uppercase; }
+.cal i { height: 34px; border-radius: 8px; display: grid; place-items: center; font: 700 11px var(--body); font-style: normal; color: rgba(255,255,255,.35); }
+.c-in { background: var(--acc); color: #0b0c0d !important; box-shadow: 0 0 12px var(--glow); }
+.c-miss { background: rgba(255, 77, 94, .16); color: var(--bad) !important; border: 1px solid rgba(255, 77, 94, .35); }
+.c-off { background: rgba(255,255,255,.04); }
+.c-wait { background: transparent; border: 1px dashed color-mix(in srgb, var(--acc) 60%, transparent); color: var(--acc) !important; }
+.cal i.now { outline: 2px solid #fff; outline-offset: 2px; }
+.fx .cal i { animation: calpop .35s ease-out both; }
+@keyframes calpop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.cal-lg { display: flex; gap: 14px; margin-top: 10px; font: 600 11px var(--body); color: var(--mute); }
+.cal-lg span { display: flex; align-items: center; gap: 6px; }
+.cal-lg i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+@media (prefers-reduced-motion: reduce) { .fx .cal i, .fx .streak2.hot .sn small, .today[data-st="live"] .tt-st .dot { animation: none; } }

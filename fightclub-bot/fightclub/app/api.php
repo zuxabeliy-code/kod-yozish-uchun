@@ -86,6 +86,7 @@ function athlete_summary(array $a, bool $withSecret): array
         'month' => (int)q("SELECT COUNT(*) FROM attendance WHERE athlete_id = ? AND day >= DATE_FORMAT(CURDATE(), '%Y-%m-01')", [$a['id']])->fetchColumn(),
         'streak' => feature_on('streak') ? athlete_streak((int)$a['id']) : 0,
         'balance' => (int)$a['balance'], 'price' => price_for((int)$a['shifts_count']), 'relation' => $a['relation'] ?? null,
+        'card' => feature_on('plastic_card') ? card_state((int)$a['id']) : 'none',
     ];
     if ($withSecret) {
         $out += [
@@ -147,7 +148,12 @@ function today_of(array $U): array
 {
     $out = [];
     foreach (athletes_of($U) as $a) {
-        $out[] = ['id' => (int)$a['id'], 'name' => athlete_full($a), 'items' => today_block($a)];
+        $row = ['id' => (int)$a['id'], 'name' => athlete_full($a), 'items' => today_block($a)];
+        if (feature_on('streak')) {
+            $row['cal'] = athlete_calendar((int)$a['id'], (string)$a['created_at']);
+            $row['best'] = athlete_best_streak((int)$a['id'], (string)$a['created_at']);
+        }
+        $out[] = $row;
     }
     return $out;
 }
@@ -603,7 +609,7 @@ try {
 
         case 'card_orders':
             need('admin');
-            $list = q("SELECT c.id, c.status, c.created_at, a.id athlete_id, a.last_name, a.first_name, a.code FROM card_orders c JOIN athletes a ON a.id = c.athlete_id WHERE c.status = 'paid' ORDER BY c.id DESC LIMIT 100")->fetchAll();
+            $list = q("SELECT c.id, c.status, c.created_at, a.id athlete_id, a.last_name, a.first_name, a.code, EXISTS(SELECT 1 FROM card_orders o WHERE o.athlete_id = c.athlete_id AND o.id < c.id) reissue FROM card_orders c JOIN athletes a ON a.id = c.athlete_id WHERE c.status = 'paid' ORDER BY c.id DESC LIMIT 100")->fetchAll();
             json_out(['ok' => true, 'list' => $list]);
 
         case 'card_order_done':

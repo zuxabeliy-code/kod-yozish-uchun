@@ -162,6 +162,8 @@ function card_order(array $by, array $a): int
     if (row("SELECT 1 FROM card_orders WHERE athlete_id = ? AND status = 'paid'", [$a['id']])) {
         throw new RuntimeException(t('e_card_pending'));
     }
+    // Oldin karta berilgan bo'lsa, bu yo'qolgan karta o'rniga yangisi: eski kartadagi QR bekor qilinadi
+    $reissue = (bool)row("SELECT 1 FROM card_orders WHERE athlete_id = ? AND status = 'printed'", [$a['id']]);
     $price = (int)setting('card_price');
     $pdo = db();
     $pdo->beginTransaction();
@@ -170,6 +172,9 @@ function card_order(array $by, array $a): int
         $oid = (int)$pdo->lastInsertId();
         if ($price > 0) {
             balance_change((int)$a['id'], -$price, 'card', 'Plastik karta #' . $oid, $by, $oid);
+        }
+        if ($reissue) {
+            q('UPDATE athletes SET qr_token = ? WHERE id = ?', [rand_token(18), $a['id']]);
         }
         $pdo->commit();
     } catch (Throwable $ex) {
@@ -180,8 +185,8 @@ function card_order(array $by, array $a): int
     }
     $url = base_dir() . '/card/?id=' . $a['id'] . '&s=' . card_sign((int)$a['id']);
     $kb = preg_match('~^https://~', $url) ? ['inline_keyboard' => [[['text' => '🖨 Chop etish', 'url' => $url]]]] : null;
-    notify_staff('admin', t('n_card_order', ['name' => e(athlete_full($a)), 'code' => e($a['code']), 'sum' => money($price)], 'uz'), $kb);
-    log_action($by, 'Plastik karta buyurtma: ' . athlete_full($a));
+    notify_staff('admin', t('n_card_order', ['name' => e(athlete_full($a)), 'code' => e($a['code']), 'sum' => money($price)], 'uz') . ($reissue ? "\n" . t('n_card_reissue', [], 'uz') : ''), $kb);
+    log_action($by, 'Plastik karta buyurtma' . ($reissue ? ' (yo\'qolgan karta o\'rniga, eski QR bekor)' : '') . ': ' . athlete_full($a));
     return $oid;
 }
 

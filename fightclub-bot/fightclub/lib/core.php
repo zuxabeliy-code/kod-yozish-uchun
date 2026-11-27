@@ -261,6 +261,87 @@ function photo_url(?string $file): ?string
     return $file ? base_dir() . '/uploads/photos/' . rawurlencode($file) : null;
 }
 
+// Seriya kalendari: oxirgi N kun (eskidan yangiga). s: in = keldi, miss = qoldirdi, off = mashg'ulot yo'q, wait = bugun, hali kelmagan
+function athlete_calendar(int $athleteId, string $since, int $n = 28): array
+{
+    $shifts = athlete_shift_rows($athleteId);
+    $days = [];
+    foreach (q('SELECT DISTINCT day FROM attendance WHERE athlete_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL ? DAY)', [$athleteId, $n])->fetchAll() as $r) {
+        $days[$r['day']] = true;
+    }
+    $from = substr($since, 0, 10);
+    $out = [];
+    $d = new DateTime('today');
+    $d->modify('-' . ($n - 1) . ' day');
+    for ($i = 0; $i < $n; $i++, $d->modify('+1 day')) {
+        $key = $d->format('Y-m-d');
+        $wd = (int)$d->format('N');
+        $planned = false;
+        foreach ($shifts as $s) {
+            if (shift_has_day($s, $wd)) {
+                $planned = true;
+                break;
+            }
+        }
+        if (isset($days[$key])) {
+            $st = 'in';
+        } elseif (!$planned || $key < $from) {
+            $st = 'off';
+        } elseif ($i === $n - 1) {
+            $st = 'wait';
+        } else {
+            $st = 'miss';
+        }
+        $out[] = ['d' => $key, 'wd' => $wd, 's' => $st];
+    }
+    return $out;
+}
+
+// Eng uzun seriya (oxirgi 1 yil, hozirgi smena jadvali bo'yicha)
+function athlete_best_streak(int $athleteId, string $since): int
+{
+    $shifts = athlete_shift_rows($athleteId);
+    if (!$shifts) {
+        return 0;
+    }
+    $days = [];
+    foreach (q('SELECT DISTINCT day FROM attendance WHERE athlete_id = ? AND day >= DATE_SUB(CURDATE(), INTERVAL 366 DAY)', [$athleteId])->fetchAll() as $r) {
+        $days[$r['day']] = true;
+    }
+    $from = max(substr($since, 0, 10), date('Y-m-d', strtotime('-365 day')));
+    $best = $cur = 0;
+    $d = new DateTime($from);
+    $today = date('Y-m-d');
+    for (; $d->format('Y-m-d') <= $today; $d->modify('+1 day')) {
+        $key = $d->format('Y-m-d');
+        $planned = isset($days[$key]);
+        if (!$planned) {
+            foreach ($shifts as $s) {
+                if (shift_has_day($s, (int)$d->format('N'))) {
+                    $planned = true;
+                    break;
+                }
+            }
+        }
+        if (!$planned) {
+            continue;
+        }
+        if (isset($days[$key])) {
+            $best = max($best, ++$cur);
+        } elseif ($key !== $today) {
+            $cur = 0;
+        }
+    }
+    return $best;
+}
+
+// Plastik karta holati: none = buyurtma yo'q, pending = tayyorlanmoqda, issued = berilgan
+function card_state(int $athleteId): string
+{
+    $st = q('SELECT status FROM card_orders WHERE athlete_id = ? ORDER BY id DESC LIMIT 1', [$athleteId])->fetchColumn();
+    return $st === false ? 'none' : ($st === 'printed' ? 'issued' : 'pending');
+}
+
 // Ketma-ket qatnashgan rejali mashg'ulotlar soni
 function athlete_streak(int $athleteId): int
 {
